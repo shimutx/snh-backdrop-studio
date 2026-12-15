@@ -15,6 +15,7 @@
   var rafId = 0;
   var LS_KEY = 'snh_backdrop_studio_v2';
   var wheelEditTimer = 0;
+  var aspectLock = true;   // 缩放锁：开启时拖动缩放手柄与输入 W/H 都保持等比
 
   /* ---------- DOM 小工具 ---------- */
   function h(tag, cls, text) {
@@ -145,16 +146,6 @@
     var tag = h('span', 'ltype' + (L.type === 'gradient' ? ' g' : L.type === 'solid' ? ' s' : ''), KIND_TAG[L.type]);
     row.appendChild(tag);
     row.appendChild(h('span', 'lname', L.name || KIND[L.type]));
-
-    var up = h('button', 'lbtn', '↑');
-    up.title = '上移一层';
-    up.addEventListener('click', function (e) { e.stopPropagation(); moveLayer(index, 1); });
-    row.appendChild(up);
-
-    var down = h('button', 'lbtn', '↓');
-    down.title = '下移一层';
-    down.addEventListener('click', function (e) { e.stopPropagation(); moveLayer(index, -1); });
-    row.appendChild(down);
 
     var eye = h('button', 'lbtn' + (L.visible ? '' : ' off'), L.visible ? '●' : '○');
     eye.title = '显示 / 隐藏';
@@ -358,21 +349,6 @@
     R.paint();
   }
 
-  function moveLayer(index, dir) {
-    var slot = M.slot();
-    var target = index + dir;
-    if (!slot || target < 0 || target >= slot.layers.length) return;
-    M.beginEdit();
-    var tmpL = slot.layers[index];
-    slot.layers[index] = slot.layers[target];
-    slot.layers[target] = tmpL;
-    M.endEdit();
-    refreshLayers();
-    refreshThumbs();
-    R.paint();
-    autosave();
-  }
-
   function deleteLayer(id) {
     var slot = M.slot();
     if (!slot) return;
@@ -396,12 +372,13 @@
   function block(title, kindText) {
     var root = h('section', 'pblock');
     var head = h('header', 'phead');
-    head.appendChild(h('h3', null, title));
+    var h3 = h('h3', null, title);
+    head.appendChild(h3);
     if (kindText) head.appendChild(h('span', 'kind', kindText));
     root.appendChild(head);
     var body = h('div', 'pbody');
     root.appendChild(body);
-    return { root: root, body: body };
+    return { root: root, body: body, title: h3 };
   }
 
   function hint(text) {
@@ -520,7 +497,7 @@
     return row;
   }
 
-  function selectRow(label, options, value, onChange) {
+  function selectRow(label, options, value, onChange, tip) {
     var row = h('div', 'frow');
     row.appendChild(h('label', 'flabel', label));
     var sel = document.createElement('select');
@@ -540,9 +517,19 @@
       autosave();
     });
     var box = h('div', 'inline');
+    if (tip) sel.style.maxWidth = '168px';
     box.appendChild(sel);
+    if (tip) box.appendChild(tipDot(tip));
     row.appendChild(box);
     return row;
+  }
+
+  /* 说明收进 ? 里，悬停才显示 */
+  function tipDot(text) {
+    var b = h('button', 'qdot', '?');
+    b.type = 'button';
+    b.title = text;
+    return b;
   }
 
   function checkRow(label, checked, onChange) {
@@ -601,6 +588,7 @@
         nameDirty = true;
       }
       L.name = nameInput.value;
+      b.title.textContent = nameInput.value || KIND[L.type];
     });
     nameInput.addEventListener('change', function () {
       nameDirty = false;
@@ -734,7 +722,7 @@
 
     b.body.appendChild(selectRow('边缘淡出', M.FADE_EDGES, L.fade.edge, function (v) {
       L.fade.edge = v;
-    }));
+    }, '边缘淡出：让图片一侧逐渐透明，用来把两张图「无缝」接在一起，比纯色遮罩更自然。'));
 
     b.body.appendChild(sliderRow({
       label: '淡出范围',
@@ -745,9 +733,17 @@
       onInput: function (v) { L.fade.size = v; }
     }));
 
-    b.body.appendChild(hint('画布上拖角默认等比缩放，按住 Shift 可自由（非等比）缩放。移动或缩放时，靠近画布边缘、中线会自动吸附，并显示洋红对齐线。'));
-    b.body.appendChild(hint('边缘淡出让图片一侧逐渐透明，用来把两张图「无缝」接在一起，比纯色遮罩更自然。'));
     host.appendChild(b.root);
+
+    var be = block('扩图', '铺满');
+    var opRow = h('div', 'btn-row');
+    var opBtn = h('button', 'mini', '扩图铺满');
+    opBtn.title = '图片没铺满画布时，用边缘内容延展补齐空白';
+    opBtn.addEventListener('click', openOutpaint);
+    opRow.appendChild(opBtn);
+    be.body.appendChild(opRow);
+    be.body.appendChild(hint('图片只盖住一部分画布时，把它未覆盖的区域按边缘内容延展补齐，不用另找大图。'));
+    host.appendChild(be.root);
 
     var bf = block('调整');
     bf.body.appendChild(sliderRow({
@@ -817,7 +813,6 @@
     var row = h('div', 'frow');
     row.appendChild(h('label', 'flabel', '缩放'));
 
-    var lock = { on: true };
     var wInput = null;
     var hInput = null;
 
@@ -837,7 +832,7 @@
         var old = L[key];
         M.beginEdit();
         L[key] = v / 100;
-        if (lock.on && old > 0) {
+        if (aspectLock && old > 0) {
           var other = key === 'sx' ? 'sy' : 'sx';
           L[other] = L[other] * (L[key] / old);
           var otherInput = key === 'sx' ? hInput : wInput;
@@ -858,11 +853,18 @@
     wInput = wBox.input;
     hInput = hBox.input;
 
-    var lockBtn = h('button', 'mini on', '锁');
-    lockBtn.title = '锁定宽高比';
+    var lockBtn = h('button', 'mini' + (aspectLock ? ' on' : ''), aspectLock ? '锁定' : '自由');
+    lockBtn.title = aspectLock
+      ? '已锁定宽高比：拖动缩放手柄保持等比（按住 Shift 临时自由），改 W/H 会同步另一边'
+      : '未锁定：拖动缩放手柄可分别改变宽高（按住 Shift 临时等比），W/H 各自独立';
     lockBtn.addEventListener('click', function () {
-      lock.on = !lock.on;
-      lockBtn.classList.toggle('on', lock.on);
+      aspectLock = !aspectLock;
+      lockBtn.textContent = aspectLock ? '锁定' : '自由';
+      lockBtn.classList.toggle('on', aspectLock);
+      lockBtn.title = aspectLock
+        ? '已锁定宽高比：拖动缩放手柄保持等比（按住 Shift 临时自由），改 W/H 会同步另一边'
+        : '未锁定：拖动缩放手柄可分别改变宽高（按住 Shift 临时等比），W/H 各自独立';
+      refreshProps();
     });
 
     var box = h('div', 'inline');
@@ -1206,8 +1208,49 @@
     };
   }
 
+  /* 手柄朝向决定光标：跟随图层旋转角映射到 4 种缩放光标 */
+  var HANDLE_DEG = { e: 0, se: 45, s: 90, sw: 135, w: 180, nw: 225, n: 270, ne: 315 };
+  var DIR_CURSOR = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+
+  function updateViewCursor(e) {
+    var view = els.view;
+    if (spaceHeld) {
+      view.style.cursor = '';
+      return;
+    }
+    if (M.state.tool === 'gradient') {
+      view.style.cursor = 'crosshair';
+      return;
+    }
+    var p = toDoc(e);
+    var L = M.layer();
+    var slot = M.slot();
+    if (L) {
+      var hk = R.hitHandle(L, M.state.view.scale, p, 9);
+      if (hk === 'rot') {
+        view.style.cursor = 'grab';
+        return;
+      }
+      if (hk && HANDLE_DEG[hk] !== undefined) {
+        var a = (HANDLE_DEG[hk] + (L.rot || 0)) % 360;
+        if (a < 0) a += 360;
+        view.style.cursor = DIR_CURSOR[Math.round(a / 45) % 4];
+        return;
+      }
+      if (hk) {
+        view.style.cursor = 'move';
+        return;
+      }
+    }
+    var hit = slot ? R.hitLayer(slot, p) : null;
+    view.style.cursor = hit ? 'move' : '';
+  }
+
   function onPointerMove(e) {
-    if (!drag) return;
+    if (!drag) {
+      updateViewCursor(e);
+      return;
+    }
     var p = toDoc(e);
     var L = drag.L;
     if (drag.kind !== 'move' && drag.kind !== 'scale') M.state.snap = null;
@@ -1246,8 +1289,9 @@
       var vy = -vx0 * sin + vy0 * cos;
       var newW = drag.dir.x !== 0 ? Math.max(8, Math.abs(vx)) : drag.w0;
       var newH = drag.dir.y !== 0 ? Math.max(8, Math.abs(vy)) : drag.h0;
-      // 默认等比缩放（边中点与四角一致）；按住 Shift 才自由（非等比）
-      if (!e.shiftKey) {
+      // 等比与否由属性面板的「锁定」决定，按住 Shift 临时取反（边中点与四角表现一致）
+      var proportional = aspectLock ? !e.shiftKey : e.shiftKey;
+      if (proportional) {
         if (drag.dir.x !== 0 && drag.dir.y !== 0) {
           var k = Math.max(newW / drag.w0, newH / drag.h0);
           newW = drag.w0 * k;
@@ -1295,11 +1339,11 @@
         if (bestS) {
           if (bestS.axis === 'x') {
             newW = Math.max(8, Math.abs(bestS.line - drag.anchor.x));
-            if (!e.shiftKey) newH = drag.h0 * (newW / drag.w0);
+            if (proportional) newH = drag.h0 * (newW / drag.w0);
             M.state.snap = { v: [bestS.line], h: [] };
           } else {
             newH = Math.max(8, Math.abs(bestS.line - drag.anchor.y));
-            if (!e.shiftKey) newW = drag.w0 * (newH / drag.h0);
+            if (proportional) newW = drag.w0 * (newH / drag.h0);
             M.state.snap = { v: [], h: [bestS.line] };
           }
           L.sx = newW / drag.recW;
@@ -1599,6 +1643,85 @@
     autosave();
   }
 
+  /* 图层复制 / 粘贴：剪贴板只存图层数据，可跨「组内图片」甚至跨模板互通 */
+  var layerClip = null;
+
+  function copyLayer() {
+    var L = M.layer();
+    if (!L) {
+      toast('先选中一个图层再复制', 'err');
+      return;
+    }
+    layerClip = JSON.parse(JSON.stringify(L));
+    toast('已复制' + KIND[L.type] + '图层的全部数据');
+  }
+
+  function pasteLayer(ontoSameType) {
+    if (!layerClip) {
+      toast('剪贴板是空的，先用 Ctrl+C 复制图层', 'err');
+      return;
+    }
+    var slot = M.slot();
+    var doc = M.doc();
+    if (!slot) return;
+    var data = JSON.parse(JSON.stringify(layerClip));
+    if (data.type === 'image' && !M.imgOf(data.srcId)) {
+      toast('这张图片的数据已丢失，请重新导入', 'err');
+      return;
+    }
+    fitToDoc(data, doc);
+
+    // Ctrl+Shift+V：选中了同类图层时，直接把数据覆盖过去（不新增图层）
+    var cur = M.layer();
+    if (ontoSameType && cur && cur.type === data.type) {
+      M.beginEdit();
+      Object.keys(data).forEach(function (k) {
+        if (k === 'id' || k === 'name' || k === 'visible') return;
+        cur[k] = data[k];
+      });
+      M.endEdit();
+      R.invalidate();
+      refreshLayers();
+      refreshThumbs();
+      refreshProps();
+      R.paint();
+      autosave();
+      toast('已把数据粘贴到「' + (cur.name || KIND[cur.type]) + '」');
+      return;
+    }
+
+    // Ctrl+V（或没有同类图层可覆盖）→ 新建一个同样的图层
+    data.id = M.uid('ly');
+    M.beginEdit();
+    slot.layers.push(data);
+    M.state.activeLayerId = data.id;
+    M.endEdit();
+    R.invalidate();
+    refreshLayers();
+    refreshThumbs();
+    refreshProps();
+    R.paint();
+    autosave();
+    toast('已粘贴为「' + (slot.label || '当前图片') + '」中的新图层');
+  }
+
+  /* 跨模板时画布尺寸不同，避免粘完看不见 */
+  function fitToDoc(L, doc) {
+    if (L.type === 'gradient') {
+      L.x1 = Math.max(0, Math.min(doc.w, L.x1));
+      L.x2 = Math.max(0, Math.min(doc.w, L.x2));
+      L.y1 = Math.max(0, Math.min(doc.h, L.y1));
+      L.y2 = Math.max(0, Math.min(doc.h, L.y2));
+      return;
+    }
+    if (L.type !== 'image') return;
+    var bb = R.layerBBox(L);
+    if (bb && (bb.x + bb.w < 0 || bb.x > doc.w || bb.y + bb.h < 0 || bb.y > doc.h)) {
+      L.x = doc.w / 2;
+      L.y = doc.h / 2;
+    }
+  }
+
   function syncGroup() {
     var doc = M.doc();
     var slot = M.slot();
@@ -1705,6 +1828,166 @@
     return node;
   }
 
+  /* ---------- 扩图铺满 ---------- */
+  var opState = { mode: 'stretch', blur: 4, grain: 4, result: null, timer: 0 };
+  var opUi = null;
+
+  function openOutpaint() {
+    var L = M.layer();
+    if (!L || L.type !== 'image') {
+      toast('请先选中一个图片图层');
+      return;
+    }
+    var rec = M.imgOf(L.srcId);
+    if (!rec) {
+      toast('这张图片的数据已丢失，请重新导入');
+      return;
+    }
+    var doc = M.doc();
+    var bb = R.layerBBox(L);
+    if (bb && bb.x <= 0.5 && bb.y <= 0.5 && bb.x + bb.w >= doc.w - 0.5 && bb.y + bb.h >= doc.h - 0.5) {
+      toast('图片已经铺满画布，无需扩图');
+      return;
+    }
+    buildOutpaintControls();
+    document.getElementById('outpaintModal').hidden = false;
+    refreshOutpaintPreview();
+  }
+
+  function closeOutpaint() {
+    document.getElementById('outpaintModal').hidden = true;
+    clearTimeout(opState.timer);
+    opState.result = null;
+  }
+
+  function buildOutpaintControls() {
+    var host = document.getElementById('opControls');
+    if (host.dataset.ready) {
+      syncOutpaintControls();
+      return;
+    }
+    host.dataset.ready = '1';
+
+    var modeRow = h('div', 'btn-row');
+    var modes = [['stretch', '智能延展'], ['mirror', '镜像延展'], ['color', '取色渐变']];
+    opUi = { modeBtns: [], sliders: {} };
+    modes.forEach(function (m) {
+      var btn = h('button', 'mini', m[1]);
+      btn.addEventListener('click', function () {
+        opState.mode = m[0];
+        syncOutpaintControls();
+        scheduleOutpaintPreview();
+      });
+      modeRow.appendChild(btn);
+      opUi.modeBtns.push({ key: m[0], el: btn });
+    });
+    host.appendChild(modeRow);
+
+    host.appendChild(opSlider('模糊', 0, 60, 'px', 'blur'));
+    host.appendChild(opSlider('颗粒', 0, 20, '', 'grain'));
+    host.appendChild(hint('智能延展：按行取图片边缘逐行拉伸，适合照片与实拍图。镜像延展：以图片边界镜像复制，适合绘画与对称构图。取色渐变：用边缘像素色向外做渐变，接缝完全对色，适合纯色、渐变、雾化的背景。模糊越大越柔和，颗粒用来消除大面积色带。'));
+    syncOutpaintControls();
+  }
+
+  function opSlider(label, min, max, unit, key) {
+    var row = h('div', 'frow');
+    row.appendChild(h('label', 'flabel', label));
+    var wrap = h('div', 'fslider');
+    var input = document.createElement('input');
+    input.type = 'range';
+    input.className = 'range';
+    input.min = min;
+    input.max = max;
+    input.step = 1;
+    input.value = opState[key];
+    var out = h('span', 'fvalue', input.value + unit);
+    input.addEventListener('input', function () {
+      opState[key] = parseInt(input.value, 10);
+      out.textContent = input.value + unit;
+      scheduleOutpaintPreview();
+    });
+    wrap.appendChild(input);
+    wrap.appendChild(out);
+    row.appendChild(wrap);
+    opUi.sliders[key] = { input: input, out: out, unit: unit };
+    return row;
+  }
+
+  function syncOutpaintControls() {
+    if (!opUi) return;
+    opUi.modeBtns.forEach(function (b) {
+      b.el.classList.toggle('on', b.key === opState.mode);
+    });
+    for (var key in opUi.sliders) {
+      if (!Object.prototype.hasOwnProperty.call(opUi.sliders, key)) continue;
+      var s = opUi.sliders[key];
+      if (document.activeElement !== s.input) s.input.value = opState[key];
+      s.out.textContent = opState[key] + s.unit;
+    }
+  }
+
+  function scheduleOutpaintPreview() {
+    clearTimeout(opState.timer);
+    opState.timer = setTimeout(refreshOutpaintPreview, 90);
+  }
+
+  function refreshOutpaintPreview() {
+    var L = M.layer();
+    var rec = L && L.type === 'image' ? M.imgOf(L.srcId) : null;
+    if (!L || !rec) {
+      closeOutpaint();
+      return;
+    }
+    var doc = M.doc();
+    var cv = R.outpaint(L, rec, doc, { mode: opState.mode, blur: opState.blur, grain: opState.grain });
+    opState.result = cv;
+
+    var view = document.getElementById('opCanvas');
+    var maxW = 660;
+    var k = Math.min(1, maxW / cv.width);
+    view.width = Math.max(1, Math.round(cv.width * k));
+    view.height = Math.max(1, Math.round(cv.height * k));
+    var c = view.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, view.width, view.height);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(cv, 0, 0, view.width, view.height);
+  }
+
+  function applyOutpaint() {
+    var L = M.layer();
+    var rec = L && L.type === 'image' ? M.imgOf(L.srcId) : null;
+    var cv = opState.result;
+    if (!L || !rec || !cv) {
+      closeOutpaint();
+      return;
+    }
+    var doc = M.doc();
+    var url = cv.toDataURL('image/png');
+    M.addImageFromSrc(url, (rec.name || '图片') + ' · 扩图').then(function (nrec) {
+      M.beginEdit();
+      L.srcId = nrec.id;
+      L.x = doc.w / 2;
+      L.y = doc.h / 2;
+      L.sx = 1;
+      L.sy = 1;
+      L.rot = 0;
+      L.flipX = false;
+      L.flipY = false;
+      M.endEdit();
+      closeOutpaint();
+      refreshLayers();
+      refreshThumbs();
+      refreshProps();
+      R.invalidate();
+      R.paint();
+      autosave();
+      toast('已扩图铺满画布，可 Ctrl+Z 撤销');
+    }, function () {
+      toast('扩图结果生成失败', 'error');
+    });
+  }
+
   function renderAbout() {
     var host = document.getElementById('aboutBody');
     if (!host || host.dataset.ready) return;
@@ -1730,11 +2013,13 @@
       ['Ctrl+E', '导出当前'],
       ['Ctrl+S', '保存工程'],
       ['Ctrl+Z / Ctrl+Y', '撤销 / 重做'],
-      ['Ctrl+D', '复制图层'],
+      ['Ctrl+D', '复制出一个新图层'],
+      ['Ctrl+C / Ctrl+V', '复制图层数据 / 粘贴为新图层'],
+      ['Ctrl+Shift+V', '把复制的数据覆盖到选中的同类图层'],
       ['Delete', '删除图层'],
       ['方向键', '微调位置'],
-      ['Shift + 拖角', '自由缩放（非等比）'],
-      ['G', '渐变工具'],
+      ['Shift + 拖角', '临时切换等比 / 自由缩放'],
+      ['V / G', '移动工具 / 渐变工具'],
       ['Esc', '取消选择 / 关闭弹窗']
     ];
     var list = el('ul', 'keys');
@@ -1784,6 +2069,13 @@
     document.getElementById('aboutClose').addEventListener('click', closeAbout);
     document.getElementById('aboutModal').addEventListener('click', function (e) {
       if (e.target === this) closeAbout();
+    });
+
+    document.getElementById('opClose').addEventListener('click', closeOutpaint);
+    document.getElementById('opCancel').addEventListener('click', closeOutpaint);
+    document.getElementById('opApply').addEventListener('click', applyOutpaint);
+    document.getElementById('outpaintModal').addEventListener('click', function (e) {
+      if (e.target === this) closeOutpaint();
     });
     document.getElementById('btnResetProj').addEventListener('click', resetProject);
     document.getElementById('btnSaveProj').addEventListener('click', saveProject);
@@ -1863,7 +2155,8 @@
     for (var i = 0; i < tools.length; i++) {
       tools[i].classList.toggle('on', tools[i].dataset.tool === t);
     }
-    els.view.style.cursor = t === 'gradient' ? 'crosshair' : 'default';
+    els.view.style.cursor = '';
+    els.view.classList.toggle('grad', t === 'gradient');
   }
 
   function bindStage() {
@@ -2014,6 +2307,16 @@
       var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       var key = String(e.key || '').toLowerCase();
 
+      // 扩图弹窗打开时，仅响应 Esc 关闭
+      var opMask = document.getElementById('outpaintModal');
+      if (opMask && !opMask.hidden) {
+        if (key === 'escape') {
+          e.preventDefault();
+          closeOutpaint();
+        }
+        return;
+      }
+
       // 关于弹窗打开时，仅响应 Esc 关闭
       var aboutMask = document.getElementById('aboutModal');
       if (aboutMask && !aboutMask.hidden) {
@@ -2030,6 +2333,7 @@
           e.preventDefault();
           if (!spaceHeld) {
             spaceHeld = true;
+            els.view.style.cursor = '';
             els.view.classList.add('pannable');
           }
           return;
@@ -2070,6 +2374,16 @@
         if (key === 'd') {
           e.preventDefault();
           duplicateLayer();
+          return;
+        }
+        if (key === 'c' && !typing) {
+          e.preventDefault();
+          copyLayer();
+          return;
+        }
+        if (key === 'v' && !typing) {
+          e.preventDefault();
+          pasteLayer(e.shiftKey);
           return;
         }
         if (key === '0') {
@@ -2125,12 +2439,14 @@
     window.addEventListener('keyup', function (e) {
       if (e.code === 'Space' || e.key === ' ') {
         spaceHeld = false;
+        els.view.style.cursor = '';
         els.view.classList.remove('pannable');
       }
     });
 
     window.addEventListener('blur', function () {
       spaceHeld = false;
+      els.view.style.cursor = '';
       els.view.classList.remove('pannable');
     });
   }
