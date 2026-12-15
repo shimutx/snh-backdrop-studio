@@ -181,6 +181,295 @@
     ctx.drawImage(t, 0, 0);
   }
 
+  /* ---------- 扩图（outpaint）：把图片未覆盖的区域按边缘内容延展补齐 ----------
+     流程：① 逐行 / 逐列取边缘 4px 条带拉伸填满空白（智能延展）
+           ② 或以内容边界为轴镜像复制（镜像延展）
+           ③ 边缘钳制补边后整体模糊，避免模糊后四周发暗
+           ④ 叠加轻微颗粒消除色带，最后把内容区重新贴回保持清晰
+     旋转后的不规则边缘同样适用，因为边界是逐像素扫描出来的。 */
+  function paintRaw(c, L, rec) {
+    var w = rec.w * L.sx;
+    var h = rec.h * L.sy;
+    c.translate(L.x, L.y);
+    c.rotate(((L.rot || 0) * Math.PI) / 180);
+    c.scale(L.flipX ? -1 : 1, L.flipY ? -1 : 1);
+    c.drawImage(rec.el, -w / 2, -h / 2, w, h);
+  }
+
+  function copyCanvas(src) {
+    var out = makeCanvas(src.width, src.height);
+    out.getContext('2d').drawImage(src, 0, 0);
+    return out;
+  }
+
+  // 每行 / 每列的不透明边界，-1 表示该行（列）没有内容
+  function edgeScan(cv) {
+    var W = cv.width;
+    var H = cv.height;
+    var d = cv.getContext('2d').getImageData(0, 0, W, H).data;
+    var minX = new Int32Array(H);
+    var maxX = new Int32Array(H);
+    var minY = new Int32Array(W);
+    var maxY = new Int32Array(W);
+    var x, y, row;
+    for (y = 0; y < H; y++) { minX[y] = -1; maxX[y] = -1; }
+    for (x = 0; x < W; x++) { minY[x] = -1; maxY[x] = -1; }
+    for (y = 0; y < H; y++) {
+      row = y * W;
+      for (x = 0; x < W; x++) {
+        if (d[(row + x) * 4 + 3] > 8) {
+          if (minX[y] < 0) minX[y] = x;
+          maxX[y] = x;
+          if (minY[x] < 0) minY[x] = y;
+          maxY[x] = y;
+        }
+      }
+    }
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
+  function smearX(ctx, cv, e) {
+    var W = cv.width;
+    var H = cv.height;
+    var src = copyCanvas(cv);
+    var SW = 4;
+    var y, lx, rx, sw;
+    // 远处的像素必须取最近邻：双线性/高质量插值在超长拉伸时会采样到源外，令 alpha 逐渐变透明
+    var smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    for (y = 0; y < H; y++) {
+      lx = e.minX[y];
+      if (lx < 0) continue;
+      rx = e.maxX[y];
+      sw = Math.min(SW, rx - lx + 1);
+      if (lx > 0) ctx.drawImage(src, lx, y, sw, 1, 0, y, lx, 1);
+      if (rx < W - 1) ctx.drawImage(src, rx - sw + 1, y, sw, 1, rx + 1, y, W - 1 - rx, 1);
+    }
+    ctx.imageSmoothingEnabled = smooth;
+  }
+
+  function smearY(ctx, cv, e) {
+    var W = cv.width;
+    var H = cv.height;
+    var src = copyCanvas(cv);
+    var SW = 4;
+    var x, ty, by, sw;
+    var smooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    for (x = 0; x < W; x++) {
+      ty = e.minY[x];
+      if (ty < 0) continue;
+      by = e.maxY[x];
+      sw = Math.min(SW, by - ty + 1);
+      if (ty > 0) ctx.drawImage(src, x, ty, 1, sw, x, 0, 1, ty);
+      if (by < H - 1) ctx.drawImage(src, x, by - sw + 1, 1, sw, x, by + 1, 1, H - 1 - by);
+    }
+    ctx.imageSmoothingEnabled = smooth;
+  }
+
+  // 内容整体外接框（x2 < 0 表示画布内没有内容）
+  function contentBBox(e, W, H) {
+    var x1 = W, x2 = -1, y1 = H, y2 = -1, i;
+    for (i = 0; i < H; i++) {
+      if (e.minX[i] < 0) continue;
+      if (i < y1) y1 = i;
+      if (i > y2) y2 = i;
+      if (e.minX[i] < x1) x1 = e.minX[i];
+      if (e.maxX[i] > x2) x2 = e.maxX[i];
+    }
+    if (x2 < 0) return null;
+    return { x1: x1, x2: x2, y1: y1, y2: y2 };
+  }
+
+  function mirrorExtend(ctx, content, W, H) {
+    var bb = contentBBox(edgeScan(content), W, H);
+    if (!bb) return;
+    var x1 = bb.x1, x2 = bb.x2, y1 = bb.y1, y2 = bb.y2;
+    var bw = x2 - x1 + 1;
+    var bh = y2 - y1 + 1;
+    var k;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.clip();
+    // 镜像轴在内容边界外 0.5px：向右第 k 块的平移量 = 2*x2+1 + bw*k（左侧同理取反）
+    for (k = 0; k < 6; k++) {
+      ctx.save();
+      ctx.translate(2 * x2 + 1 + bw * k, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(content, 0, 0);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(2 * x1 - 1 - bw * k, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(content, 0, 0);
+      ctx.restore();
+    }
+    var snap = copyCanvas(ctx.canvas);
+    for (k = 0; k < 6; k++) {
+      ctx.save();
+      ctx.translate(0, 2 * y2 + 1 + bh * k);
+      ctx.scale(1, -1);
+      ctx.drawImage(snap, 0, 0);
+      ctx.restore();
+      ctx.save();
+      ctx.translate(0, 2 * y1 - 1 - bh * k);
+      ctx.scale(1, -1);
+      ctx.drawImage(snap, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /* 取色渐变：逐行 / 逐列取内容边缘的像素色，向画布外侧做线性渐变。
+     接缝处的颜色和边缘像素完全一致，所以既没有条纹也没有重复图案；
+     远端轻微压暗，避免看成一整块平涂。适合纯色、渐变、雾化、光照过渡的背景。 */
+  function colorExtend(ctx, content, W, H) {
+    var e = edgeScan(content);
+    var d = content.getContext('2d').getImageData(0, 0, W, H).data;
+    var i, lx, rx, ty, by, off, g;
+    for (i = 0; i < H; i++) {
+      lx = e.minX[i];
+      rx = e.maxX[i];
+      if (lx < 0) continue;
+      if (lx > 0) {
+        off = (i * W + lx) * 4;
+        g = ctx.createLinearGradient(lx, 0, 0, 0);
+        g.addColorStop(0, 'rgba(' + d[off] + ',' + d[off + 1] + ',' + d[off + 2] + ',1)');
+        g.addColorStop(1, 'rgba(' + Math.round(d[off] * 0.8) + ',' + Math.round(d[off + 1] * 0.8) + ',' + Math.round(d[off + 2] * 0.8) + ',1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, i, lx, 1);
+      }
+      if (rx < W - 1) {
+        off = (i * W + rx) * 4;
+        g = ctx.createLinearGradient(rx, 0, W - 1, 0);
+        g.addColorStop(0, 'rgba(' + d[off] + ',' + d[off + 1] + ',' + d[off + 2] + ',1)');
+        g.addColorStop(1, 'rgba(' + Math.round(d[off] * 0.8) + ',' + Math.round(d[off + 1] * 0.8) + ',' + Math.round(d[off + 2] * 0.8) + ',1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(rx + 1, i, W - 1 - rx, 1);
+      }
+    }
+    // 上下空缺按列补（横向已填满的列不再重复处理）
+    for (i = 0; i < W; i++) {
+      ty = e.minY[i];
+      by = e.maxY[i];
+      if (ty < 0) continue;
+      if (ty > 0) {
+        off = (ty * W + i) * 4;
+        g = ctx.createLinearGradient(0, ty, 0, 0);
+        g.addColorStop(0, 'rgba(' + d[off] + ',' + d[off + 1] + ',' + d[off + 2] + ',1)');
+        g.addColorStop(1, 'rgba(' + Math.round(d[off] * 0.8) + ',' + Math.round(d[off + 1] * 0.8) + ',' + Math.round(d[off + 2] * 0.8) + ',1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(i, 0, 1, ty);
+      }
+      if (by < H - 1) {
+        off = (by * W + i) * 4;
+        g = ctx.createLinearGradient(0, by, 0, H - 1);
+        g.addColorStop(0, 'rgba(' + d[off] + ',' + d[off + 1] + ',' + d[off + 2] + ',1)');
+        g.addColorStop(1, 'rgba(' + Math.round(d[off] * 0.8) + ',' + Math.round(d[off + 1] * 0.8) + ',' + Math.round(d[off + 2] * 0.8) + ',1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(i, by + 1, 1, H - 1 - by);
+      }
+    }
+  }
+
+  var noiseTileCache = null;
+  function noiseTile() {
+    if (noiseTileCache) return noiseTileCache;
+    var size = 64;
+    var c = makeCanvas(size, size);
+    var ctx = c.getContext('2d');
+    var img = ctx.createImageData(size, size);
+    var d = img.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var v = Math.round(128 + (Math.random() * 2 - 1) * 90);
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    noiseTileCache = c;
+    return c;
+  }
+
+  function num(v, lo, hi, dft) {
+    var n = Number(v);
+    if (!isFinite(n)) n = dft;
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  R.outpaint = function (L, rec, doc, opt) {
+    opt = opt || {};
+    var W = Math.max(1, Math.round(doc.w));
+    var H = Math.max(1, Math.round(doc.h));
+    var blurPx = num(opt.blur, 0, 80, 14);
+    var grain = num(opt.grain, 0, 30, 4);
+
+    var content = makeCanvas(W, H);
+    var cc = content.getContext('2d');
+    cc.imageSmoothingQuality = 'high';
+    cc.save();
+    paintRaw(cc, L, rec);
+    cc.restore();
+
+    var base = makeCanvas(W, H);
+    var bx = base.getContext('2d');
+    bx.imageSmoothingQuality = 'high';
+    bx.drawImage(content, 0, 0);
+
+    if (opt.mode === 'mirror') {
+      mirrorExtend(bx, content, W, H);
+    } else if (opt.mode === 'color') {
+      colorExtend(bx, content, W, H);
+      // 四角这类两个方向都空的区域交给取边拉伸兜底
+      smearX(bx, base, edgeScan(base));
+      smearY(bx, base, edgeScan(base));
+    } else {
+      smearX(bx, base, edgeScan(base));
+      smearY(bx, base, edgeScan(base));
+    }
+
+    var soft = makeCanvas(W, H);
+    var sc = soft.getContext('2d');
+    if (blurPx >= 0.5) {
+      // 补边宽度要大于模糊的溢出差（约 3 倍半径），否则边缘会被"外部透明"带暗
+      var P = Math.ceil(blurPx * 3) + 8;
+      var pad = makeCanvas(W + P * 2, H + P * 2);
+      var pc = pad.getContext('2d');
+      pc.imageSmoothingEnabled = false;
+      pc.drawImage(base, P, P);
+      pc.drawImage(base, 0, 0, W, 1, P, 0, W, P);
+      pc.drawImage(base, 0, H - 1, W, 1, P, P + H, W, P);
+      pc.drawImage(base, 0, 0, 1, H, 0, P, P, H);
+      pc.drawImage(base, W - 1, 0, 1, H, P + W, P, P, H);
+      pc.drawImage(base, 0, 0, 1, 1, 0, 0, P, P);
+      pc.drawImage(base, W - 1, 0, 1, 1, P + W, 0, P, P);
+      pc.drawImage(base, 0, H - 1, 1, 1, 0, P + H, P, P);
+      pc.drawImage(base, W - 1, H - 1, 1, 1, P + W, P + H, P, P);
+      sc.filter = 'blur(' + blurPx + 'px)';
+      sc.drawImage(pad, -P, -P);
+      sc.filter = 'none';
+    } else {
+      sc.drawImage(base, 0, 0);
+    }
+
+    var out = makeCanvas(W, H);
+    var oc = out.getContext('2d');
+    oc.drawImage(base, 0, 0);   // 垫底：模糊层边缘即使略透也不会漏成空洞
+    oc.drawImage(soft, 0, 0);
+    if (grain > 0) {
+      oc.save();
+      oc.globalAlpha = grain / 100;
+      oc.globalCompositeOperation = 'overlay';
+      oc.fillStyle = oc.createPattern(noiseTile(), 'repeat');
+      oc.fillRect(0, 0, W, H);
+      oc.restore();
+    }
+    oc.drawImage(content, 0, 0);
+    return out;
+  };
+
   /* ---------- 单个图层 ---------- */
   function drawLayer(ctx, L, doc) {
     ctx.save();
