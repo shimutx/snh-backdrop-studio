@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SNH Backdrop Studio — 通知背景合成工具</title>
+<link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">SNH</span>
+      <div class="brand-text">
+        <strong>Backdrop Studio</strong>
+        <span>通知背景合成工具</span>
+      </div>
+      <span class="ver-chip" id="verChip">v1.0.0</span>
+    </div>
+
+    <nav class="tabs" id="tabs"></nav>
+
+    <div class="top-actions">
+      <button class="btn" id="btnOpenProj" title="打开工程文件">打开工程</button>
+      <button class="btn" id="btnSaveProj" title="保存工程文件 (Ctrl+S)">保存工程</button>
+      <button class="btn" id="btnResetProj" title="清空当前工程并恢复到初始状态">重置工程</button>
+      <span class="vsep"></span>
+      <button class="btn primary" id="btnExportOne" title="导出当前选中这一张 (Ctrl+E)">导出当前</button>
+      <button class="btn accent" id="btnExportAll" title="导出本组全部图片">导出本组</button>
+      <button class="btn" id="btnAbout" title="关于本工具、版本与更新日志">关于</button>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- 左栏 -->
+    <aside class="panel panel-left">
+      <section class="block">
+        <header class="block-head">
+          <h2>组内图片</h2>
+          <span class="tag" id="groupTag"></span>
+        </header>
+        <div class="slot-list" id="slotList"></div>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="mini" id="btnAddSlot" title="在本组新增一张图片">＋ 添加</button>
+          <button class="mini" id="btnSyncGroup" title="把当前这一张的图层复制到本组其他图片">同步到组内</button>
+          <button class="mini" id="btnClearSlot" title="清空当前这张的全部图层（可撤销）">清空本图</button>
+        </div>
+      </section>
+
+      <section class="block block-grow">
+        <header class="block-head">
+          <h2>图层</h2>
+          <div class="chips">
+            <button class="chip" id="btnAddImage" title="添加图片图层">图片</button>
+            <button class="chip" id="btnAddGradient" title="添加渐变图层 (G)">渐变</button>
+            <button class="chip" id="btnAddSolid" title="添加纯色图层">纯色</button>
+          </div>
+        </header>
+        <div class="layer-list" id="layerList"></div>
+      </section>
+
+      <section class="block">
+        <header class="block-head"><h2>画布</h2></header>
+        <div class="frow">
+          <label class="flabel">尺寸</label>
+          <div class="inline">
+            <input type="number" id="docW" class="num" min="16" max="4096" step="1" />
+            <span class="dim">×</span>
+            <input type="number" id="docH" class="num" min="16" max="4096" step="1" />
+            <button class="mini" id="btnDocReset" title="恢复模板默认尺寸">↺</button>
+          </div>
+        </div>
+        <div class="frow">
+          <label class="flabel">底色</label>
+          <div class="inline">
+            <input type="color" id="docBg" />
+            <input type="text" id="docBgText" class="text mono" spellcheck="false" />
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中间舞台 -->
+    <main class="stage" id="stage">
+      <canvas id="view"></canvas>
+
+      <div class="stage-bar">
+        <div class="bar-group">
+          <button class="tool on" data-tool="move" title="移动/变换工具 (V)">移动</button>
+          <button class="tool" data-tool="gradient" title="渐变工具 (G)：在画布上拖拽即可拉出渐变">渐变</button>
+          <span class="vsep"></span>
+          <button class="mini" id="btnUndo" title="撤销 (Ctrl+Z)">↶</button>
+          <button class="mini" id="btnRedo" title="重做 (Ctrl+Shift+Z)">↷</button>
+        </div>
+        <span class="vsep"></span>
+        <div class="bar-group">
+          <button class="mini" id="btnZoomOut" title="缩小">−</button>
+          <span class="zoomval" id="zoomLabel">100%</span>
+          <button class="mini" id="btnZoomIn" title="放大">+</button>
+          <button class="mini" id="btnZoomFit" title="适应窗口 (Ctrl+0)">适应</button>
+          <button class="mini" id="btnZoom100" title="实际像素 (Ctrl+1)">1:1</button>
+        </div>
+        <span class="vsep"></span>
+        <label class="check"><input type="checkbox" id="chkPreview" /> 预览通知</label>
+        <label class="check"><input type="checkbox" id="chkGuides" checked /> 参考线</label>
+        <label class="check"><input type="checkbox" id="chkOverlay" /> 参考图</label>
+        <input type="range" id="overlayAlpha" class="range tiny" min="5" max="100" value="45" title="参考图不透明度" />
+        <button class="mini" id="btnOverlayPick" title="导入实机截图作为对齐参考（不会导出）">导入参考图</button>
+      </div>
+    </main>
+
+    <!-- 右栏 -->
+    <aside class="panel panel-right" id="props"></aside>
+  </div>
+
+  <div class="dropzone" id="dropzone"><div class="dropzone-inner">松开鼠标导入图片</div></div>
+  <div class="toast" id="toast"></div>
+
+  <div class="modal-mask" id="aboutModal" hidden>
+    <div class="modal">
+      <header class="modal-head">
+        <div class="modal-title">关于 Backdrop Studio<span class="ver-chip" id="aboutVer">v1.0.0</span></div>
+        <button class="modal-x" id="aboutClose" title="关闭 (Esc)">×</button>
+      </header>
+      <div class="modal-body" id="aboutBody"></div>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileImage" accept="image/*" multiple hidden />
+<input type="file" id="fileOverlay" accept="image/*" hidden />
+<input type="file" id="fileProject" accept=".json,application/json" hidden />
+
+<script src="js/model.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
