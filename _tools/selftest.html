@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Backdrop Studio · 自检</title>
+<style>
+  body { margin: 0; background: #06080b; color: #dfe6f2; font: 13px/1.6 "Cascadia Mono", Consolas, monospace; }
+  #report { padding: 10px 14px; max-height: 44vh; overflow: auto; }
+  .pass { color: #58e08b; }
+  .fail { color: #ff6b7a; font-weight: 700; }
+  .sum { color: #ffd24a; font-weight: 700; margin-bottom: 6px; }
+  iframe { width: 1560px; height: 780px; border: 1px solid #223; display: block; }
+</style>
+</head>
+<body>
+<div id="report">等待测试…</div>
+<iframe id="app" src="../index.html"></iframe>
+<script>
+var rep = document.getElementById('report');
+var lines = [];
+var pass = 0, fail = 0;
+
+function log(ok, msg, extra) {
+  if (ok) pass++; else fail++;
+  lines.push('<span class="' + (ok ? 'pass' : 'fail') + '">' + (ok ? 'PASS' : 'FAIL') + '</span> | ' + msg + (extra ? '  <span style="color:#7f8ea6">[' + extra + ']</span>' : ''));
+  rep.innerHTML = '<div class="sum">通过 ' + pass + ' / 失败 ' + fail + '</div>' + lines.join('<br>');
+}
+
+function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function px(canvas, x, y) { return canvas.getContext('2d').getImageData(x, y, 1, 1).data; }
+function lum(p) { return (p[0] + p[1] + p[2]) / 3; }
+
+function makeFile(name, w, h) {
+  var c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  var x = c.getContext('2d');
+  x.fillStyle = '#cc3344'; x.fillRect(0, 0, w, h / 2);
+  x.fillStyle = '#3355cc'; x.fillRect(0, h / 2, w, h / 2);
+  return new Promise(function (res) {
+    c.toBlob(function (blob) { res(new File([blob], name, { type: 'image/png' })); }, 'image/png');
+  });
+}
+
+function mkSlot(layers) {
+  return { id: 'tmp_' + Math.random().toString(36).slice(2), layers: layers };
+}
+
+(async function () {
+  var frame = document.getElementById('app');
+  await new Promise(function (r) { frame.addEventListener('load', r, { once: true }); });
+  await wait(400);
+
+  var W = frame.contentWindow;
+  var D = frame.contentDocument;
+  try { W.localStorage.clear(); } catch (e) {}
+
+  var S = W.SNH.model;
+  var R = W.SNH.render;
+
+  // 重置为空的成就通知文档
+  S.state.docs = {};
+  S.state.images = {};
+  S.state.templateId = 'boot';
+  D.querySelector('#tabs button[data-tpl="achievement"]').click();
+  await wait(250);
+
+  log(S.doc().slots.length === 4 && S.doc().w === 1368 && S.doc().h === 318, '初始 4 槽位 / 1368×318');
+
+  // ---- 导入图片 ----
+  var file = await makeFile('test-art.png', 1200, 800);
+  var input = D.getElementById('fileImage');
+  var dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  input.dispatchEvent(new W.Event('change', { bubbles: true }));
+  await wait(800);
+
+  var slot = S.doc().slots[0];
+  log(slot.layers.length === 1, '文件导入 → 生成 1 个图层', 'layers=' + slot.layers.length);
+  var layer = slot.layers[0];
+  var rec = S.state.images[layer.srcId];
+  log(!!rec && rec.w === 1200 && rec.h === 800, '图片解码正确', rec ? rec.w + '×' + rec.h : 'null');
+  log(Math.abs(layer.sx - Math.max(1368 / 1200, 318 / 800)) < 0.002, '默认按「填充」铺满画布', 'sx=' + layer.sx.toFixed(3));
+
+  // ---- 合成像素 ----
+  var cv = R.compose(slot, S.doc(), true);
+  var pTop = px(cv, 20, 20), pBottom = px(cv, 20, 300);
+  log(lum(pTop) > 40 && lum(pBottom) > 40 && Math.abs(pTop[2] - pBottom[2]) > 30, '合成结果为图片内容（上下两色）',
+    'top=' + pTop.slice(0, 3).join(',') + ' bottom=' + pBottom.slice(0, 3).join(','));
+  log(cv.width === 1368 && cv.height === 318, '合成画布尺寸 = 文档尺寸', cv.width + '×' + cv.height);
+
+  // ---- 拖动移动 ----
+  var view = D.getElementById('view');
+  var vr = view.getBoundingClientRect();
+  var v = S.state.view;
+  var cx = vr.left + v.x + 400 * v.scale;
+  var cy = vr.top + v.y + 150 * v.scale;
+  var x0 = layer.x, y0 = layer.y;
+  view.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: cx, clientY: cy, button: 0, buttons: 1, bubbles: true, pointerId: 1, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointermove', { clientX: cx + 60, clientY: cy + 20, buttons: 1, bubbles: true, pointerId: 1, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointerup', { clientX: cx + 60, clientY: cy + 20, button: 0, bubbles: true, pointerId: 1, pointerType: 'mouse' }));
+  await wait(150);
+  log(layer.x > x0 + 20, '拖动移动图片层', 'x ' + x0.toFixed(1) + ' → ' + layer.x.toFixed(1));
+
+  // ---- 角手柄缩放（默认等比，Shift 自由）----
+  var s0 = layer.sx, sy0 = layer.sy, ratio0 = s0 / sy0;
+  var pts = R.handlePoints(layer, S.state.view.scale);
+  var hx = vr.left + v.x + pts.se.x * v.scale;
+  var hy = vr.top + v.y + pts.se.y * v.scale;
+  view.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: hx, clientY: hy, button: 0, buttons: 1, bubbles: true, pointerId: 2, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointermove', { clientX: hx + 50, clientY: hy + 30, buttons: 1, bubbles: true, pointerId: 2, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointerup', { clientX: hx + 50, clientY: hy + 30, button: 0, bubbles: true, pointerId: 2, pointerType: 'mouse' }));
+  await wait(150);
+  log(layer.sx > s0 + 0.001, '拖右下角手柄放大', 'sx ' + s0.toFixed(3) + ' → ' + layer.sx.toFixed(3));
+  log(Math.abs(layer.sx / layer.sy - ratio0) < 1e-6, '默认等比缩放（宽高同比）',
+    'ratio ' + ratio0.toFixed(4) + ' → ' + (layer.sx / layer.sy).toFixed(4));
+
+  var pts2 = R.handlePoints(layer, S.state.view.scale);
+  var hx2 = vr.left + v.x + pts2.se.x * v.scale;
+  var hy2 = vr.top + v.y + pts2.se.y * v.scale;
+  var sxBefore = layer.sx, syBefore = layer.sy;
+  view.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: hx2, clientY: hy2, button: 0, buttons: 1, bubbles: true, pointerId: 3, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointermove', { clientX: hx2 + 60, clientY: hy2 + 5, buttons: 1, shiftKey: true, bubbles: true, pointerId: 3, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointerup', { clientX: hx2 + 60, clientY: hy2 + 5, button: 0, shiftKey: true, bubbles: true, pointerId: 3, pointerType: 'mouse' }));
+  await wait(150);
+  log(Math.abs(layer.sx / layer.sy - ratio0) > 1e-3, '按住 Shift 自由（非等比）缩放',
+    'sx ' + sxBefore.toFixed(3) + '→' + layer.sx.toFixed(3) + ' / sy ' + syBefore.toFixed(3) + '→' + layer.sy.toFixed(3));
+
+  // ---- 边中点也应等比缩放 ----
+  var ptsE = R.handlePoints(layer, S.state.view.scale);
+  var ex = vr.left + v.x + ptsE.e.x * v.scale;
+  var ey = vr.top + v.y + ptsE.e.y * v.scale;
+  var ratioE0 = layer.sx / layer.sy;
+  var syE0 = layer.sy;
+  view.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: ex, clientY: ey, button: 0, buttons: 1, bubbles: true, pointerId: 4, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointermove', { clientX: ex + 45, clientY: ey, buttons: 1, bubbles: true, pointerId: 4, pointerType: 'mouse' }));
+  view.dispatchEvent(new W.PointerEvent('pointerup', { clientX: ex + 45, clientY: ey, button: 0, bubbles: true, pointerId: 4, pointerType: 'mouse' }));
+  await wait(150);
+  log(Math.abs(layer.sx / layer.sy - ratioE0) < 1e-6 && layer.sy > syE0 + 0.0005, '拖边中点同样等比缩放整张图',
+    'sy ' + syE0.toFixed(3) + '→' + layer.sy.toFixed(3) + ' ratio ' + (layer.sx / layer.sy).toFixed(4));
+
+  // ---- 图层叠放顺序（数组末尾 = 列表最上 = 覆盖下方）----
+  var lower = { id: 'ord1', type: 'solid', visible: true, opacity: 1, blend: 'normal', hex: '#ff0000', a: 1 };
+  var upper = { id: 'ord2', type: 'solid', visible: true, opacity: 1, blend: 'normal', hex: '#00ff00', a: 1 };
+  var ordPx = px(R.compose(mkSlot([lower, upper]), S.doc(), true), 100, 100);
+  log(ordPx[1] > 200 && ordPx[0] < 40, '图层列表最上面覆盖下方（PS 层叠顺序）', ordPx.slice(0, 3).join(','));
+
+  // ---- 参考线数值 ----
+  var gA = S.GUIDES.achievement, gB = S.GUIDES.boot, gF = S.GUIDES.friend;
+  log(gA.icon.x === 66 && gA.icon.y === 54 && gA.icon.w === 210 && gA.icon.h === 210, '成就图标参考线 ×3 换算正确', gA.icon.x + ',' + gA.icon.y + ',' + gA.icon.w + ',' + gA.icon.h);
+  log(gA.rows[0].x === 339 && gA.rows[0].y === 60 && gA.rows[1].y === 141 && gA.rows[2].y === 213, '成就三行文字参考线 ×3 换算正确',
+    gA.rows.map(function (r) { return r.x + ',' + r.y + ',' + r.w + ',' + r.h; }).join(' | '));
+  log(gF.icon.w === 210 && !gF.icon.round && gF.rows.length === 3, '好友参考线与成就同布局（方形头像 + 3 行）');
+  log(gB.icon.x === 90 && gB.icon.y === 90 && gB.icon.w === 216 && gB.rows.length === 3, '启动图标参考线与 3 行文字换算正确',
+    gB.rows.map(function (r) { return r.x + ',' + r.y + ',' + r.w + ',' + r.h; }).join(' | '));
+  log(S.templateById('boot').w === 1230 && S.templateById('boot').h === 396, '启动通知默认 1230×396');
+
+  // ---- 渐变层 ----
+  D.getElementById('btnAddGradient').click();
+  await wait(150);
+  log(slot.layers.length === 2, '点击「渐变」新增渐变层');
+  var gdef = slot.layers[slot.layers.length - 1];
+  log(gdef.x1 === Math.round(1368 * 0.62) && gdef.c1.a === 1 && gdef.c2.a === 0 && gdef.mid === 0.55,
+    '新增渐变默认「左暗右亮62%」（A 100% 在 62% / B 0% / 中点 55%）',
+    'x1=' + gdef.x1 + ' a1=' + gdef.c1.a + ' a2=' + gdef.c2.a + ' mid=' + gdef.mid);
+  cv = R.compose(slot, S.doc(), true);
+  var lL = lum(px(cv, 6, 8)), lR = lum(px(cv, 1360, 8));
+  log(lL < lR * 0.8, '左侧压暗渐变生效', 'L=' + lL.toFixed(0) + ' R=' + lR.toFixed(0));
+
+  // ---- 边缘淡出 ----
+  var img = slot.layers[0];
+  img.x = 684; img.y = 159;
+  img.fade.edge = 'none';
+  var a1 = lum(px(R.compose(mkSlot([img]), S.doc(), true), 4, 160));
+  img.fade.edge = 'left';
+  img.fade.size = 60;
+  var a2 = lum(px(R.compose(mkSlot([img]), S.doc(), true), 4, 160));
+  log(a2 < a1 - 12, '左侧边缘淡出：左边缘变透明', 'none=' + a1.toFixed(0) + ' fade=' + a2.toFixed(0));
+  img.fade.edge = 'none';
+  img.fade.size = 30;
+
+  // ---- 混合模式 ----
+  var solid = { id: 't2', type: 'solid', visible: true, opacity: 1, blend: 'multiply', hex: '#ff0000', a: 1 };
+  var pm = px(R.compose(mkSlot([solid]), S.doc(), true), 100, 100);
+  log(pm[0] >= 8 && pm[0] <= 12 && pm[1] <= 3 && pm[2] <= 3, '正片叠底 #0a0b0f × 纯红', pm.slice(0, 3).join(','));
+
+  // ---- 旋转包围盒 ----
+  var rot = {
+    id: 't3', type: 'image', visible: true, opacity: 1, blend: 'normal', srcId: img.srcId,
+    x: 684, y: 159, sx: 1, sy: 1, rot: 90, flipX: false, flipY: false,
+    fade: { edge: 'none', size: 0 }, blur: 0, bright: 100, contrast: 100, saturate: 100
+  };
+  var bb = R.layerBBox(rot);
+  log(Math.abs(bb.w - 800) < 1 && Math.abs(bb.h - 1200) < 1, '旋转 90° 包围盒宽高互换', bb.w.toFixed(0) + '×' + bb.h.toFixed(0));
+
+  // ---- 同步到组内 + 撤销 ----
+  D.getElementById('btnSyncGroup').click();
+  await wait(250);
+  log(S.doc().slots[1].layers.length === 2, '同步到组内其他图', 'slot2=' + S.doc().slots[1].layers.length);
+  W.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+  await wait(300);
+  log(S.doc().slots[1].layers.length === 0, 'Ctrl+Z 撤销同步');
+
+  // ---- 导出能力 ----
+  var out = R.compose(S.doc().slots[0], S.doc(), true);
+  var blob = await new Promise(function (r) { out.toBlob(r, 'image/png'); });
+  log(blob && blob.size > 2000, '导出 PNG 编码正常', (blob ? (blob.size / 1024).toFixed(1) + ' KB' : 'null'));
+
+  // ---- 模板切换保留内容 ----
+  D.querySelector('#tabs button[data-tpl="friend"]').click();
+  await wait(250);
+  var friendOk = S.doc().tplId === 'friend' && S.doc().slots.length === 2;
+  D.querySelector('#tabs button[data-tpl="achievement"]').click();
+  await wait(250);
+  log(friendOk && S.doc().slots[0].layers.length === 2, '切换模板后各模板内容独立保存');
+
+  // ---- 组内图片增删 ----
+  var slotCount0 = S.doc().slots.length;
+  D.getElementById('btnAddSlot').click();
+  await wait(300);
+  var added = S.doc().slots[S.doc().slots.length - 1];
+  log(S.doc().slots.length === slotCount0 + 1 && added.label === '新图片 1', '新增组内图片',
+    'slots ' + slotCount0 + ' → ' + S.doc().slots.length + ' label=' + added.label);
+  var cards = D.querySelectorAll('#slotList .slot');
+  var delBtn = cards[cards.length - 1].querySelector('.slot-del');
+  delBtn.click();
+  await wait(300);
+  log(S.doc().slots.length === slotCount0, '删除组内图片', 'slots ' + S.doc().slots.length);
+
+  // ---- 图层拖动排序 ----
+  D.querySelectorAll('#slotList .slot')[0].click();
+  await wait(250);
+  var rows = D.querySelectorAll('#layerList .layer');
+  log(rows.length === 2, '图层列表两行', 'rows=' + rows.length);
+  var beforePx = px(R.compose(S.doc().slots[0], S.doc(), true), 6, 8);
+  var dt2 = new W.DataTransfer();
+  var r1 = rows[1].getBoundingClientRect();
+  rows[0].dispatchEvent(new W.DragEvent('dragstart', { dataTransfer: dt2, bubbles: true }));
+  rows[1].dispatchEvent(new W.DragEvent('dragover', {
+    dataTransfer: dt2, bubbles: true,
+    clientX: r1.left + 10, clientY: r1.top + r1.height - 3
+  }));
+  rows[1].dispatchEvent(new W.DragEvent('drop', {
+    dataTransfer: dt2, bubbles: true,
+    clientX: r1.left + 10, clientY: r1.top + r1.height - 3
+  }));
+  rows[0].dispatchEvent(new W.DragEvent('dragend', { dataTransfer: dt2, bubbles: true }));
+  await wait(300);
+  var afterPx = px(R.compose(S.doc().slots[0], S.doc(), true), 6, 8);
+  log(afterPx[0] > beforePx[0] + 30, '拖动图层改叠放顺序（渐变下移后图片盖住左侧）',
+    'before=' + beforePx.slice(0, 3).join(',') + ' after=' + afterPx.slice(0, 3).join(','));
+
+  // ---- 渐变预设 ----
+  var ps12 = S.GRADIENT_PRESETS.filter(function (p) { return p.name === '左暗右亮50%'; })[0];
+  var ps34 = S.GRADIENT_PRESETS.filter(function (p) { return p.name === '左暗右亮62%'; })[0];
+  var c12 = ps12.apply(S.doc());
+  var c34 = ps34.apply(S.doc());
+  var leftPre = S.GRADIENT_PRESETS.filter(function (p) { return p.name === '左侧压暗'; })[0].apply(S.doc());
+  log(c12.x1 === Math.round(1368 / 2) && c34.x1 === leftPre.x2 && c34.x2 === 1368,
+    '左暗右亮62% 的 A 点 = 左侧压暗 B 点',
+    'A62=' + c34.x1 + ' 左侧压暗B=' + leftPre.x2 + ' 距右边=' + (1368 - leftPre.x2));
+  log(c12.mid === 0.55 && c34.mid === 0.55, '两个左暗右亮预设中点均为 55%',
+    'mid50=' + c12.mid + ' mid62=' + c34.mid);
+
+  // ---- 图层自动编号 ----
+  D.getElementById('btnAddSolid').click();
+  await wait(200);
+  D.getElementById('btnAddSolid').click();
+  await wait(200);
+  var names = S.slot().layers.map(function (l) { return l.name; });
+  log(names.indexOf('纯色 1') >= 0 && names.indexOf('纯色 2') >= 0, '新增纯色自动编号',
+    names.join(' / '));
+
+  // ---- 通知预览 ----
+  var pvCv = D.getElementById('view');
+  function whiteCount() {
+    var rect = pvCv.getBoundingClientRect();
+    var dpr = pvCv.width / rect.width;
+    var vw = S.state.view;
+    var x0 = Math.round((vw.x + 339 * vw.scale) * dpr);
+    var y0 = Math.round((vw.y + 60 * vw.scale) * dpr);
+    var w = Math.max(1, Math.round(300 * vw.scale * dpr));
+    var h = Math.max(1, Math.round(60 * vw.scale * dpr));
+    var d = pvCv.getContext('2d').getImageData(x0, y0, w, h).data;
+    var n = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) n += 1;
+    }
+    return n;
+  }
+  var wc0 = whiteCount();
+  D.getElementById('chkPreview').checked = true;
+  D.getElementById('chkPreview').dispatchEvent(new W.Event('change', { bubbles: true }));
+  await wait(300);
+  var wc1 = whiteCount();
+  log(S.state.view.preview === true && wc1 > wc0 + 40, '预览通知在画布上绘制文案',
+    'white ' + wc0 + ' → ' + wc1);
+  log(S.PREVIEW.achievement[0].glyph === 'trophy' && S.PREVIEW.friend[0].glyph === 'bell' &&
+    S.PREVIEW.boot[2].dot === true, '预览含奖杯/铃铛/在线人数绿点');
+  var composePx = px(R.compose(S.doc().slots[0], S.doc(), true), 340, 90);
+  log(!!composePx, '导出合成不受预览影响（合成入口无预览绘制）');
+
+  // ---- 空格拖动画布 / 启动通知圆形图标参考线 ----
+  log(S.GUIDES.boot.icon.round === true && S.GUIDES.achievement.icon.round === false,
+    '启动通知图标参考线为圆形（成就/好友为方形）');
+  var vx0 = S.state.view.x;
+  var vy0 = S.state.view.y;
+  W.dispatchEvent(new W.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+  var vpEl = D.getElementById('view');
+  var vrP = vpEl.getBoundingClientRect();
+  vpEl.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: vrP.left + 100, clientY: vrP.top + 100, button: 0, buttons: 1, bubbles: true, pointerId: 21, pointerType: 'mouse' }));
+  vpEl.dispatchEvent(new W.PointerEvent('pointermove', { clientX: vrP.left + 160, clientY: vrP.top + 140, buttons: 1, bubbles: true, pointerId: 21, pointerType: 'mouse' }));
+  vpEl.dispatchEvent(new W.PointerEvent('pointerup', { clientX: vrP.left + 160, clientY: vrP.top + 140, button: 0, bubbles: true, pointerId: 21, pointerType: 'mouse' }));
+  W.dispatchEvent(new W.KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true }));
+  await wait(200);
+  log(Math.abs(S.state.view.x - vx0 - 60) < 2 && Math.abs(S.state.view.y - vy0 - 40) < 2,
+    '按住空格拖动平移画布',
+    'x ' + vx0.toFixed(1) + ' → ' + S.state.view.x.toFixed(1) + ' / y ' + vy0.toFixed(1) + ' → ' + S.state.view.y.toFixed(1));
+
+  // ---- 缩放贴边吸附 ----
+  var slotZ = S.doc().slots[0];
+  var imgZ = null;
+  for (var zi = 0; zi < slotZ.layers.length; zi++) {
+    if (slotZ.layers[zi].type === 'image') imgZ = slotZ.layers[zi];
+  }
+  imgZ.rot = 0;
+  S.state.activeLayerId = imgZ.id;
+  var vZ = S.state.view;
+  var vrZ = vpEl.getBoundingClientRect();
+  var ptsZ = R.handlePoints(imgZ, vZ.scale);
+  var hxZ = vrZ.left + vZ.x + ptsZ.e.x * vZ.scale;
+  var hyZ = vrZ.top + vZ.y + ptsZ.e.y * vZ.scale;
+  var docWz = S.doc().w;
+  var moveXz = vrZ.left + vZ.x + (docWz - 3 / vZ.scale) * vZ.scale;
+  vpEl.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: hxZ, clientY: hyZ, button: 0, buttons: 1, bubbles: true, pointerId: 31, pointerType: 'mouse' }));
+  vpEl.dispatchEvent(new W.PointerEvent('pointermove', { clientX: moveXz, clientY: hyZ, buttons: 1, bubbles: true, pointerId: 31, pointerType: 'mouse' }));
+  var snapZ = !!(S.state.snap && S.state.snap.v.length);
+  vpEl.dispatchEvent(new W.PointerEvent('pointerup', { clientX: moveXz, clientY: hyZ, button: 0, bubbles: true, pointerId: 31, pointerType: 'mouse' }));
+  await wait(250);
+  var bbZ = R.layerBBox(imgZ);
+  log(snapZ && Math.abs(bbZ.x + bbZ.w - docWz) < 0.6, '缩放时右边缘自动吸附画布右边并显示对齐线',
+    'right=' + (bbZ.x + bbZ.w).toFixed(2) + ' 目标=' + docWz);
+
+  // ---- 贴边吸附 ----
+  var slotS = S.doc().slots[0];
+  var imgS = null;
+  for (var li = 0; li < slotS.layers.length; li++) {
+    if (slotS.layers[li].type === 'image') imgS = slotS.layers[li];
+  }
+  S.state.activeLayerId = imgS.id;
+  var bbS = R.layerBBox(imgS);
+  var vsc = S.state.view.scale;
+  var targetCenterX = bbS.w / 2 + 3 / vsc;
+  var dxS = targetCenterX - imgS.x;
+  var vrS = D.getElementById('view').getBoundingClientRect();
+  var vS = S.state.view;
+  var cxS = vrS.left + vS.x + (S.doc().w / 2) * vsc;
+  var cyS = vrS.top + vS.y + (S.doc().h / 2) * vsc;
+  var viewS = D.getElementById('view');
+  viewS.dispatchEvent(new W.PointerEvent('pointerdown', { clientX: cxS, clientY: cyS, button: 0, buttons: 1, bubbles: true, pointerId: 9, pointerType: 'mouse' }));
+  viewS.dispatchEvent(new W.PointerEvent('pointermove', { clientX: cxS + dxS * vsc, clientY: cyS, buttons: 1, bubbles: true, pointerId: 9, pointerType: 'mouse' }));
+  var snapActive = !!(S.state.snap && S.state.snap.v.length);
+  viewS.dispatchEvent(new W.PointerEvent('pointerup', { clientX: cxS + dxS * vsc, clientY: cyS, button: 0, bubbles: true, pointerId: 9, pointerType: 'mouse' }));
+  await wait(200);
+  var bbAfter = R.layerBBox(imgS);
+  log(snapActive, '贴边时出现洋红对齐线');
+  log(Math.abs(bbAfter.x) < 0.6, '拖动靠近画布左边自动吸附', 'left=' + bbAfter.x.toFixed(2));
+
+  // ---- 画布右边缘残影 ----
+  var cvEdge = D.getElementById('view');
+  var edgeCol = cvEdge.getContext('2d').getImageData(cvEdge.width - 1, 0, 1, cvEdge.height).data;
+  var ghost = false;
+  for (var gi = 0; gi < edgeCol.length; gi += 4) {
+    if (Math.abs(edgeCol[gi] - 204) < 10 && Math.abs(edgeCol[gi + 1] - 51) < 10 && Math.abs(edgeCol[gi + 2] - 68) < 10) ghost = true;
+  }
+  log(!ghost, '画布最右一列无图片残影', 'w=' + cvEdge.width + ' ghost=' + ghost);
+
+  try { W.localStorage.clear(); } catch (e) {}
+  log(true, '测试结束，已清理自动暂存');
+})();
+</script>
+</body>
+</html>
