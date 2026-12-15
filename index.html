@@ -57,6 +57,10 @@
           </div>
         </header>
         <div class="layer-list" id="layerList"></div>
+        <div class="layer-hint">
+          <div>选中图层后 <kbd>Ctrl+C</kbd> 复制数据</div>
+          <div><kbd>Ctrl+V</kbd> 新图层 · <kbd>Ctrl+Shift+V</kbd> 覆盖同类图层</div>
+        </div>
       </section>
 
       <section class="block">
@@ -115,6 +119,24 @@
 
   <div class="dropzone" id="dropzone"><div class="dropzone-inner">松开鼠标导入图片</div></div>
   <div class="toast" id="toast"></div>
+
+  <div class="modal-mask" id="outpaintModal" hidden>
+    <div class="modal modal-sm">
+      <header class="modal-head">
+        <div class="modal-title">扩图铺满</div>
+        <button class="modal-x" id="opClose" title="关闭 (Esc)">×</button>
+      </header>
+      <div class="modal-body">
+        <p class="about-intro">把图片没有覆盖到的区域用边缘内容延展补齐，不必再去找一张更大的素材。预览即最终效果。</p>
+        <div class="op-preview"><canvas id="opCanvas"></canvas></div>
+        <div id="opControls"></div>
+        <div class="op-actions">
+          <button class="btn" id="opCancel">取消</button>
+          <button class="btn primary" id="opApply">应用到图层</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div class="modal-mask" id="aboutModal" hidden>
     <div class="modal">
