@@ -102,7 +102,7 @@
 ## 相关链接
 
 - 在线使用：https://shimutx.github.io/snh-backdrop-studio/
-- 版本发布：https://github.com/shimutx/snh-backdrop-studio/releases
+- 项目源码：https://github.com/shimutx/snh-backdrop-studio
 - B 站主页 · SNH 使用教程：https://space.bilibili.com/6683028
 - 下载 · SNH 主程序：https://shimu.lanzoum.com/b03riloti
 - 下载 · SNH 成就主题：https://shimu.lanzoum.com/b03rilova
