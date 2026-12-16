@@ -11,11 +11,15 @@
     return (prefix || 'id') + '_' + seed.toString(36) + Math.random().toString(36).slice(2, 5);
   };
 
-  /* ---------- 参考线（程序 456×106 / 410×132 布局 ×3 等比放大） ---------- */
+  /* ---------- 参考线（程序 456×106 / 410×132 布局 ×3 等比放大） ----------
+     图标参考位 = 程序图标在画布上的最大占用区：程序会先把背景缩成 1/3 逻辑尺寸再按屏幕 DPI
+     拉伸，非整数倍率下图标矩形取整后会向外多占最多 1 个逻辑像素（= 画布 3px）。
+     把这 3px 余量算进参考位后，边框贴住参考位在画布上就是严丝合缝的，实机也不会被图标压住。 */
+  M.ICON_SAFE = 3;
   M.GUIDES = {
     achievement: {
       note: '推荐画布尺寸 1368×318，程序支持自适应高 DPI，兼容 8K 屏幕。',
-      icon: { x: 66, y: 54, w: 210, h: 210, round: false, label: '成就图标' },
+      icon: { x: 63, y: 51, w: 216, h: 216, round: false, label: '成就图标' },
       rows: [
         { x: 339, y: 60, w: 760, h: 60, label: '成就标题' },
         { x: 339, y: 141, w: 760, h: 60, label: '成就名称' },
@@ -24,7 +28,7 @@
     },
     friend: {
       note: '推荐画布尺寸 1368×318，程序支持自适应高 DPI，兼容 8K 屏幕。',
-      icon: { x: 66, y: 54, w: 210, h: 210, round: false, label: '好友头像' },
+      icon: { x: 63, y: 51, w: 216, h: 216, round: false, label: '好友头像' },
       rows: [
         { x: 339, y: 60, w: 760, h: 60, label: '通知标题' },
         { x: 339, y: 141, w: 760, h: 60, label: '好友通知标题' },
@@ -33,7 +37,7 @@
     },
     boot: {
       note: '推荐画布尺寸 1230×396，程序支持自适应高 DPI，兼容 8K 屏幕。',
-      icon: { x: 90, y: 90, w: 216, h: 216, round: true, label: '通知图标' },
+      icon: { x: 87, y: 87, w: 222, h: 222, round: true, label: '通知图标' },
       rows: [
         { x: 360, y: 90, w: 720, h: 60, label: '通知标题' },
         { x: 360, y: 165, w: 720, h: 60, label: '通知描述' },
@@ -66,7 +70,7 @@
       w: 1368,
       h: 318,
       slots: [
-        { key: 'online', label: '好友进入游戏', file: '好友_进入' },
+        { key: 'online', label: '好友加入游戏', file: '好友_加入' },
         { key: 'offline', label: '好友退出游戏', file: '好友_退出' }
       ]
     },
@@ -78,6 +82,15 @@
       w: 1230,
       h: 396,
       slots: [{ key: 'boot', label: '启动通知', file: '启动通知' }]
+    },
+    {
+      id: 'poster',
+      label: '主题海报',
+      short: '1920×1080',
+      note: '封面',
+      w: 1920,
+      h: 1080,
+      slots: [{ key: 'poster', label: '主题海报', file: '主题海报' }]
     }
   ];
 
@@ -119,6 +132,7 @@
     images: {},        // imageId -> { id, el, src, w, h, name }
     activeSlotId: null,
     activeLayerId: null,
+    selectedLayerIds: [],
     tool: 'move',
     view: { scale: 1, x: 0, y: 0, fit: true, guides: true, preview: false }
   };
@@ -139,19 +153,63 @@
       { row: 2, text: '在线玩家 2333 人 · 好友 6 人', size: 13, bold: false, tone: 'desc' }
     ],
     boot: [
-      { row: 0, text: '游戏启动提示', size: 14, bold: false, tone: 'title' },
+      { row: 0, text: '游玩进度 60%', size: 14, bold: false, tone: 'title' },
       { row: 1, text: '游戏名称', size: 14, bold: true, tone: 'title' },
       { row: 2, text: '2333 (6)', size: 14, bold: false, tone: 'title', dot: true }
     ]
+  };
+
+  /* 每张通知图对应的默认文案：成就按稀有度、好友按加入 / 退出区分 */
+  M.PREVIEW_TEXTS = {
+    achievement: {
+      normal: ['解锁成就！', '成就名称', '这里显示成就的具体描述。'],
+      rare: ['解锁稀有成就！', '稀有成就名称', '这里显示稀有成就的具体描述。'],
+      legend: ['解锁传说成就！', '传说成就名称', '这里显示传说成就的具体描述。'],
+      complete: ['全成就达成！', '最终成就名称', '这里显示最终成就的具体描述。']
+    },
+    friend: {
+      online: ['好友加入游戏啦！', '好友昵称', '在线玩家 2333 人 · 好友 6 人'],
+      offline: ['好友退出游戏！', '好友昵称', '在线玩家 2333 人 · 好友 5 人']
+    },
+    boot: {
+      boot: ['游玩进度 60%', '游戏名称', '2333 (6)']
+    }
+  };
+
+  // 取某张通知图的默认文案（未知槽位回退到该模板第一组）
+  M.previewTexts = function (tplId, slotKey) {
+    var m = M.PREVIEW_TEXTS[tplId];
+    if (!m) return null;
+    var t = m[slotKey];
+    if (!t) {
+      var keys = Object.keys(m);
+      t = keys.length ? m[keys[0]] : null;
+    }
+    return t ? t.slice() : null;
+  };
+
+  // 合并掉落文字样式与文案，得到最终绘制用的三行内容（texts 可自定义）
+  M.previewRows = function (tplId, slotKey, texts) {
+    var base = M.PREVIEW[tplId];
+    if (!base) return null;
+    var defs = texts || M.previewTexts(tplId, slotKey);
+    return base.map(function (item, i) {
+      var row = {};
+      for (var k in item) {
+        if (Object.prototype.hasOwnProperty.call(item, k)) row[k] = item[k];
+      }
+      if (defs && defs[i] !== undefined) row.text = defs[i];
+      return row;
+    });
   };
 
   M.doc = function () {
     return M.state.docs[M.state.templateId];
   };
 
-  /* 通知窗口圆角：与实机一致的固定值（成就/好友/启动统一） */
+  /* 通知窗口圆角：与实机一致的固定值（成就/好友/启动统一）；主题海报为普通图片，四角保持直角 */
   M.cornerRadius = function (doc) {
-    return 30;
+    return doc && doc.tplId === 'poster' ? 0 : 30;
   };
 
   /* ---------- 版本与更新日志 ---------- */
@@ -160,19 +218,14 @@
   M.CHANGELOG = [
     {
       v: '1.0.0',
-      date: '首个版本',
+      date: '2026-12-16',
       items: [
-        '三套模板：成就通知 1368×318（4 张一组）、好友通知 1368×318（2 张一组）、启动通知 1230×396（单张）',
-        '图片导入后可直接拖动、缩放（可锁定宽高比，Shift 临时切换）、旋转，并支持图层拖动排序、混合模式与边缘淡出',
-        '图层数据可复制 / 粘贴（Ctrl+C / Ctrl+V 粘贴为新图层，Ctrl+Shift+V 覆盖到选中的同类图层），可跨组内图片、跨模板',
-        '渐变与纯色图层：内置左暗右亮 50% / 62% 等快速预设，新建图层自动编号',
-        '贴边吸附：移动与缩放时自动对齐画布四边、中线与其他图层，并显示洋红对齐线',
-        '参考线按程序坐标 ×3 精确换算，可叠加实机截图当参考图（不参与导出）',
-        '按住空格拖动平移画布，滚轮缩放，支持适应窗口与 1:1 显示',
-        '通知预览：按程序字体与颜色绘制奖杯、铃铛、在线人数绿点及示例文案',
-        '组内图片可自由增删改名、同步到组内、一键清空',
-        '扩图铺满：图片没盖住整张画布时，用智能延展 / 镜像延展 / 取色渐变三种方式补齐空白区域',
-        '工程保存与打开（图片内嵌）、自动暂存、导出当前与导出本组'
+        '四套模板：成就通知、好友通知、启动通知，以及 1920×1080 的主题海报（封面）',
+        '主题海报：可加入做好的通知图（可选预览文字与图标、默认 44% 缩放、可选边缘线、每组支持全部添加紧贴排列），并自定义通知文案',
+        '图层编辑：图片导入、拖动、缩放、旋转、混合、边缘淡出，支持锁定、Ctrl / Shift 多选整体操作与复制粘贴',
+        '装饰与文字：渐变 / 纯色、21 种边框、15 种线条、9 种文字衬底，以及可编辑内容 / 字号 / 字体 / 颜色 / 对齐的文字图层',
+        '辅助工具：参考线与参考图、通知预览、扩图铺满、画布平移缩放',
+        '工程与导出：自动暂存、工程保存 / 打开（图片内嵌）、导出当前图片或整组'
       ]
     }
   ];
@@ -215,6 +268,18 @@
     return null;
   };
 
+  /* 当前选中的所有图层（按图层叠放顺序返回） */
+  M.selectedLayers = function () {
+    var slot = M.slot();
+    if (!slot) return [];
+    var ids = M.state.selectedLayerIds || [];
+    var out = [];
+    for (var i = 0; i < slot.layers.length; i++) {
+      if (ids.indexOf(slot.layers[i].id) >= 0) out.push(slot.layers[i]);
+    }
+    return out;
+  };
+
   M.imgOf = function (id) {
     return id ? M.state.images[id] || null : null;
   };
@@ -228,6 +293,7 @@
       type: 'image',
       name: rec.name || '图片',
       visible: true,
+      locked: false,
       opacity: 1,
       blend: 'normal',
       srcId: rec.id,
@@ -252,6 +318,7 @@
       type: 'gradient',
       name: '渐变',
       visible: true,
+      locked: false,
       opacity: 1,
       blend: 'normal',
       mode: 'linear',
@@ -277,6 +344,7 @@
       type: 'solid',
       name: '纯色',
       visible: true,
+      locked: false,
       opacity: 1,
       blend: 'normal',
       hex: '#000000',
@@ -400,6 +468,295 @@
     { name: '普通 · 银', hex: '#cfd8e6' }
   ];
 
+  /* ---------- 边框图层 ---------- */
+  M.BORDER_STYLES = [
+    ['solid', '实线'],
+    ['double', '双线'],
+    ['gradient', '渐变'],
+    ['dashed', '虚线'],
+    ['dotted', '点线'],
+    ['beads', '珠链'],
+    ['glow', '外发光'],
+    ['inner', '柔光'],
+    ['neon', '霓虹'],
+    ['halo', '光环'],
+    ['bevel', '立体'],
+    ['shadow', '投影'],
+    ['corners', '角框'],
+    ['tech', '切角'],
+    ['ornate', '花饰'],
+    ['frame', '双框'],
+    ['triple', '三线'],
+    ['stars', '星饰'],
+    ['sparkle', '星芒'],
+    ['stripes', '斜纹'],
+    ['rainbow', '虹彩']
+  ];
+
+  // 边框快速配色：第一项蓝色为默认色，其余对应不同稀有度气质
+  M.BORDER_COLORS = [
+    { name: '稀有 · 蓝', hex: '#3f8cff' },
+    { name: '史诗 · 紫', hex: '#a56bff' },
+    { name: '传说 · 橙', hex: '#ff8a3d' },
+    { name: '圆满 · 金', hex: '#ffc94a' },
+    { name: '普通 · 银', hex: '#cfd8e6' },
+    { name: '翠玉 · 绿', hex: '#38d98f' },
+    { name: '青玉 · 青', hex: '#2fd3d0' },
+    { name: '限定 · 粉', hex: '#ff5fa2' },
+    { name: '神话 · 红', hex: '#ff4d5a' },
+    { name: '古铜 · 铜', hex: '#c08a52' }
+  ];
+
+  // 新增边框时的默认主色 = 可选颜色第一项（稀有蓝）
+  M.borderDefaultHex = function () {
+    return M.BORDER_COLORS[0].hex;
+  };
+
+  // 贴合图标：描边内缘正好贴住图标参考位（参考位已含程序缩放取整的 3px 余量），线宽全部落在图标外侧
+  M.fitBorderToIcon = function (L, doc) {
+    var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
+    var t = Math.max(1, Number(L.thick) || 6);
+    L.x = ic.x + ic.w / 2;
+    L.y = ic.y + ic.h / 2;
+    L.w = ic.w + t;
+    L.h = ic.h + t;
+    if (ic.round) L.shape = 'circle';
+    else if (L.shape === 'circle') L.shape = 'rect';
+    return L;
+  };
+
+  // 只居中到图标中心，不改动当前大小（改完大小后用来重新对齐）
+  M.centerBorderOnIcon = function (L, doc) {
+    var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
+    L.x = ic.x + ic.w / 2;
+    L.y = ic.y + ic.h / 2;
+    return L;
+  };
+
+  M.makeBorderLayer = function (doc, slotKey, overrides) {
+    var b = {
+      id: M.uid('ly'),
+      type: 'border',
+      name: '边框',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      style: 'solid',
+      shape: 'rect',
+      radius: 18,
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      thick: 6,
+      glow: 12,
+      lockRatio: true,
+      hex: M.borderDefaultHex(slotKey),
+      hex2: '#ffffff'
+    };
+    M.fitBorderToIcon(b, doc);
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) b[k] = overrides[k];
+      }
+    }
+    return b;
+  };
+
+  /* ---------- 线条图层：文字下方的小装饰 ---------- */
+  M.LINE_STYLES = [
+    ['solid', '实线'],
+    ['gradient', '渐变'],
+    ['taper', '渐隐'],
+    ['double', '双线'],
+    ['dashed', '虚线'],
+    ['dotted', '点线'],
+    ['beads', '珠链'],
+    ['glow', '发光'],
+    ['neon', '霓虹'],
+    ['star', '星饰'],
+    ['dots', '圆点'],
+    ['ends', '端饰'],
+    ['wave', '波浪'],
+    ['hooks', '端钩'],
+    ['rainbow', '虹彩']
+  ];
+
+  // 把线条放到第 idx 行文字下方，左对齐这一行的起始位置（保持用户设定的长度不变）
+  M.fitLineToRow = function (L, doc, idx) {
+    var g = M.GUIDES[doc.tplId] || M.GUIDES.achievement;
+    var row = g.rows[idx] || g.rows[0];
+    var len = Math.max(8, Number(L.w) || 400);
+    L.w = len;
+    L.x = row.x + len / 2;
+    L.y = Math.min(doc.h - 4, row.y + row.h + 8);
+    return L;
+  };
+
+  M.makeLineLayer = function (doc, overrides) {
+    var l = {
+      id: M.uid('ly'),
+      type: 'line',
+      name: '线条',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      style: 'solid',
+      x: 0,
+      y: 0,
+      w: 700,
+      thick: 3,
+      glow: 8,
+      hex: M.borderDefaultHex(),
+      hex2: '#ffffff'
+    };
+    M.fitLineToRow(l, doc, 0);
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) l[k] = overrides[k];
+      }
+    }
+    return l;
+  };
+
+  /* ---------- 衬底图层：放在文字背后的底色 / 渐隐底板，保证白字可读 ---------- */
+  M.BACKDROP_STYLES = [
+    ['solid', '纯色'],
+    ['fade', '两端渐隐'],
+    ['left', '左实右隐'],
+    ['right', '右实左隐'],
+    ['down', '上实下隐'],
+    ['up', '下实上隐'],
+    ['radial', '径向柔化'],
+    ['glass', '毛玻璃'],
+    ['soft', '柔边']
+  ];
+
+  // 衬底专用深色配色：第一项墨黑为默认色
+  M.BACKDROP_COLORS = [
+    { name: '墨黑', hex: '#0a0b0f' },
+    { name: '深海蓝', hex: '#0e1f45' },
+    { name: '午夜紫', hex: '#23124d' },
+    { name: '墨绿', hex: '#0c2e24' },
+    { name: '酒红', hex: '#3a0d1c' },
+    { name: '深棕', hex: '#2c1a0c' },
+    { name: '石板灰', hex: '#20242e' },
+    { name: '暗青', hex: '#082c36' }
+  ];
+
+  // 新建衬底时左边缘比文字起点多留 12px，让文字到衬底左缘的距离与上下留白一致
+  M.BACKDROP_PAD = 12;
+
+  // 把衬底对齐到第 idx 行文字背后：左边缘固定在文字起点左侧 PAD 处，垂直居中（保留当前大小，只移动位置）
+  M.fitBackdropToRow = function (L, doc, idx) {
+    var g = M.GUIDES[doc.tplId] || M.GUIDES.achievement;
+    var row = g.rows[idx] || g.rows[0];
+    var w = Math.max(4, Number(L.w) || 700);
+    L.x = row.x - M.BACKDROP_PAD + w / 2;
+    L.y = row.y + row.h / 2;
+    return L;
+  };
+
+  M.makeBackdropLayer = function (doc, overrides) {
+    var g = M.GUIDES[doc.tplId] || M.GUIDES.achievement;
+    var row0 = g.rows[0];
+    var b = {
+      id: M.uid('ly'),
+      type: 'backdrop',
+      name: '衬底',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      style: 'left',
+      x: 0,
+      y: 0,
+      w: 700,
+      h: row0.h,
+      radius: 10,
+      a: 0.65,
+      blur: 10,
+      lockRatio: false,
+      hex: M.BACKDROP_COLORS[0].hex
+    };
+    M.fitBackdropToRow(b, doc, 0);
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) b[k] = overrides[k];
+      }
+    }
+    return b;
+  };
+
+  /* ---------- 文字图层 ---------- */
+  M.TEXT_FONTS = [
+    ['sans', '黑体'],
+    ['yahei', '微软雅黑'],
+    ['serif', '宋体'],
+    ['kaiti', '楷体'],
+    ['fangsong', '仿宋'],
+    ['deng', '等线'],
+    ['youyuan', '幼圆'],
+    ['lishu', '隶书']
+  ];
+
+  M.TEXT_COLORS = [
+    { name: '白色', hex: '#ffffff' },
+    { name: '浅灰', hex: '#d8dee9' },
+    { name: '稀有 · 蓝', hex: '#3f8cff' },
+    { name: '传说 · 橙', hex: '#ff8a3d' },
+    { name: '圆满 · 金', hex: '#ffc94a' },
+    { name: '翠玉 · 绿', hex: '#38d98f' },
+    { name: '限定 · 粉', hex: '#ff5fa2' },
+    { name: '神话 · 红', hex: '#ff4d5a' }
+  ];
+
+  M.STROKE_COLORS = [
+    { name: '黑色', hex: '#000000' },
+    { name: '深灰', hex: '#1c1f26' },
+    { name: '深蓝', hex: '#10204a' },
+    { name: '深紫', hex: '#26123f' },
+    { name: '深褐', hex: '#3a2414' },
+    { name: '深红', hex: '#4a0f1b' },
+    { name: '白色', hex: '#ffffff' },
+    { name: '金色', hex: '#ffd166' }
+  ];
+
+  M.makeTextLayer = function (doc, overrides) {
+    var poster = doc && doc.tplId === 'poster';
+    var t = {
+      id: M.uid('ly'),
+      type: 'text',
+      name: '文字',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      x: doc ? doc.w / 2 : 400,
+      y: doc ? doc.h / 2 : 100,
+      text: '输入文字',
+      size: poster ? 72 : 40,
+      font: 'sans',
+      bold: true,
+      italic: false,
+      align: 'center',
+      lineH: 1.25,
+      color: '#ffffff',
+      stroke: true,
+      strokeW: 6,
+      strokeColor: '#000000',
+      rot: 0
+    };
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) t[k] = overrides[k];
+      }
+    }
+    return t;
+  };
+
   /* ---------- 图片库 ---------- */
   M.addImageFromSrc = function (src, name) {
     return new Promise(function (resolve, reject) {
@@ -452,13 +809,14 @@
   M.endEdit = function () {
     if (hist.pending === null) return false;
     var cur = M.snapshot();
-    if (cur !== hist.pending) {
+    var changed = cur !== hist.pending;
+    if (changed) {
       hist.undo.push(hist.pending);
       if (hist.undo.length > MAX_HISTORY) hist.undo.shift();
       hist.redo.length = 0;
     }
     hist.pending = null;
-    return cur !== hist.pending;
+    return changed;
   };
 
   M.cancelEdit = function () {
@@ -506,12 +864,25 @@
     if (!found) {
       M.state.activeSlotId = doc.slots[0].id;
       M.state.activeLayerId = null;
+      M.state.selectedLayerIds = [];
       found = doc.slots[0];
     }
-    var has = false;
+    var ids = M.state.selectedLayerIds || [];
+    var valid = [];
     for (var j = 0; j < found.layers.length; j++) {
-      if (found.layers[j].id === M.state.activeLayerId) has = true;
+      if (ids.indexOf(found.layers[j].id) >= 0) valid.push(found.layers[j].id);
     }
-    if (!has) M.state.activeLayerId = null;
+    // 兼容只设置了 activeLayerId 的情况
+    var hasActive = false;
+    for (var k = 0; k < found.layers.length; k++) {
+      if (found.layers[k].id === M.state.activeLayerId) hasActive = true;
+    }
+    if (hasActive) {
+      if (valid.indexOf(M.state.activeLayerId) < 0) valid.unshift(M.state.activeLayerId);
+    } else if (valid.length) {
+      M.state.activeLayerId = valid[valid.length - 1];
+    }
+    if (!valid.length) M.state.activeLayerId = null;
+    M.state.selectedLayerIds = valid;
   };
 })();

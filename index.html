@@ -54,6 +54,11 @@
             <button class="chip" id="btnAddImage" title="添加图片图层">图片</button>
             <button class="chip" id="btnAddGradient" title="添加渐变图层 (G)">渐变</button>
             <button class="chip" id="btnAddSolid" title="添加纯色图层">纯色</button>
+            <button class="chip" id="btnAddNotice" title="添加已制作好的通知图：成就通知 / 好友通知 / 启动通知" hidden>通知图</button>
+            <button class="chip" id="btnAddText" title="添加文字图层：在画布上输入并排版文字">文字</button>
+            <button class="chip" id="btnAddBorder" title="添加边框图层：围绕图标模拟不同稀有度成就的边框">边框</button>
+            <button class="chip" id="btnAddLine" title="添加线条图层：在通知标题 / 成就标题 / 描述下方添加装饰线">线条</button>
+            <button class="chip" id="btnAddBackdrop" title="添加衬底图层：在标题 / 描述文字背后加一层底色或渐隐底板，避免白字在浅色背景上看不清">衬底</button>
           </div>
         </header>
         <div class="layer-list" id="layerList"></div>
@@ -77,7 +82,7 @@
         <div class="frow">
           <label class="flabel">底色</label>
           <div class="inline">
-            <input type="color" id="docBg" />
+            <button class="color-field" id="docBg" type="button" title="点击选择画布底色（面板内可用吸管取色）" aria-label="画布底色"><span class="color-fill"></span></button>
             <input type="text" id="docBgText" class="text mono" spellcheck="false" />
           </div>
         </div>
@@ -133,6 +138,27 @@
         <div class="op-actions">
           <button class="btn" id="opCancel">取消</button>
           <button class="btn primary" id="opApply">应用到图层</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="noticeModal" hidden>
+    <div class="modal modal-sm">
+      <header class="modal-head">
+        <div class="modal-title">添加通知图</div>
+        <button class="modal-x" id="ntClose" title="关闭 (Esc)">×</button>
+      </header>
+      <div class="modal-body">
+        <p class="about-intro">把已经做好的成就通知 / 好友通知 / 启动通知成品加入海报画布。点击单张即可添加，也可点每组右侧「全部添加」按从上到下对齐一起加入；添加后可在图层属性「通知图文案」里自定义三行文字并应用。</p>
+        <div class="notice-opts">
+          <label class="check" title="开启后把预览通知里的文字与 SNH 占位图标一起画进通知图"><input type="checkbox" id="ntWithText" checked /><span>包含预览通知文字</span></label>
+          <label class="check" title="开启后添加的通知图默认缩放为 44%，更适合海报排版"><input type="checkbox" id="ntScale44" checked /><span>添加时缩放到 44%</span></label>
+          <label class="check" title="开启后给通知图边缘描一圈浅色细线（与画布边缘线一致），放在海报上更有轮廓感"><input type="checkbox" id="ntEdge" checked /><span>添加边缘线</span></label>
+        </div>
+        <div id="noticeList"></div>
+        <div class="op-actions">
+          <button class="btn primary" id="ntDone">完成</button>
         </div>
       </div>
     </div>
