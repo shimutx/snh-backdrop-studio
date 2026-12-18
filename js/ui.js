@@ -4438,7 +4438,7 @@
       ['Ctrl+C / Ctrl+V', '复制图层数据 / 粘贴为新图层'],
       ['Ctrl+Shift+V', '把复制的数据覆盖到选中的同类图层'],
       ['Delete', '删除图层'],
-      ['方向键', '微调位置'],
+      ['方向键 / Shift+方向键', '微调位置 1px / 10px'],
       ['Shift + 拖角', '临时切换等比 / 自由缩放'],
       ['V / G', '移动工具 / 渐变工具'],
       ['Esc', '取消选择 / 关闭弹窗']
@@ -4876,24 +4876,37 @@
         return;
       }
 
+      // 方向键微调选中的可移动图层：方向键 1px，Shift + 方向键 10px
       if (key.indexOf('arrow') === 0) {
         var moveLayers = M.selectedLayers();
         var arrowTargets = [];
         for (var ai = 0; ai < moveLayers.length; ai++) {
-          if (moveLayers[ai].type === 'image' && !moveLayers[ai].locked && moveLayers[ai].visible) arrowTargets.push(moveLayers[ai]);
+          var ml = moveLayers[ai];
+          if (ml.locked || !ml.visible) continue;
+          if (ml.type === 'gradient' || typeof ml.x === 'number') arrowTargets.push(ml);
         }
         if (!arrowTargets.length) return;
         var step = e.shiftKey ? 10 : 1;
         var ax = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;
         var ay = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0;
+        if (!ax && !ay) return;
         e.preventDefault();
         M.beginEdit();
         for (var aii = 0; aii < arrowTargets.length; aii++) {
-          arrowTargets[aii].x += ax;
-          arrowTargets[aii].y += ay;
+          var al = arrowTargets[aii];
+          if (al.type === 'gradient') {
+            al.x1 += ax;
+            al.x2 += ax;
+            al.y1 += ay;
+            al.y2 += ay;
+          } else {
+            al.x += ax;
+            al.y += ay;
+          }
         }
-        M.endEdit();
+        commit();
         R.invalidate();
+        refreshThumbs();
         schedulePaint();
         return;
       }

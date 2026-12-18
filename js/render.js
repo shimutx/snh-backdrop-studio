@@ -1127,6 +1127,28 @@
       seg(lx, rx, thick * 1.15, hex);
       ctx.shadowBlur = 0;
       seg(lx, rx, Math.max(1, thick * 0.42), hex2);
+    } else if (style === 'fadeLeft' || style === 'fadeRight') {
+      // 实线变种：一侧为实、向另一侧渐隐（与衬底的左实右隐 / 右实左隐一致）
+      var gf = ctx.createLinearGradient(lx, 0, rx, 0);
+      if (style === 'fadeLeft') {
+        gf.addColorStop(0, hex);
+        gf.addColorStop(0.6, hex);
+        gf.addColorStop(1, cssColor(hex, 0));
+      } else {
+        gf.addColorStop(0, cssColor(hex, 0));
+        gf.addColorStop(0.4, hex);
+        gf.addColorStop(1, hex);
+      }
+      seg(lx, rx, thick, gf);
+    } else if (style === 'fadedash') {
+      // 渐隐虚线：虚线从左向右逐渐淡出
+      ctx.setLineDash([Math.max(4, thick * 2.6), Math.max(3, thick * 1.8)]);
+      var gd = ctx.createLinearGradient(lx, 0, rx, 0);
+      gd.addColorStop(0, hex);
+      gd.addColorStop(0.45, hex);
+      gd.addColorStop(1, cssColor(hex, 0));
+      seg(lx, rx, thick, gd);
+      ctx.setLineDash([]);
     } else if (style === 'rainbow') {
       // 虹彩：与边框一致，以主色色相为起点沿线条展开一圈彩虹渐变 + 同色柔光 + 内缘细高光
       var lineHue = hexHue(hex);
