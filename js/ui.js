@@ -64,6 +64,36 @@
     }
   }
 
+  // 把选中的可移动图层整体移动 (ax, ay) 像素；返回是否实际发生了移动
+  function moveSelectedBy(ax, ay) {
+    var moveLayers = M.selectedLayers();
+    var targets = [];
+    for (var i = 0; i < moveLayers.length; i++) {
+      var ml = moveLayers[i];
+      if (ml.locked || !ml.visible) continue;
+      if (ml.type === 'gradient' || typeof ml.x === 'number') targets.push(ml);
+    }
+    if (!targets.length) return false;
+    M.beginEdit();
+    for (var j = 0; j < targets.length; j++) {
+      var t = targets[j];
+      if (t.type === 'gradient') {
+        t.x1 += ax;
+        t.x2 += ax;
+        t.y1 += ay;
+        t.y2 += ay;
+      } else {
+        t.x += ax;
+        t.y += ay;
+      }
+    }
+    commit();
+    R.invalidate();
+    refreshThumbs();
+    schedulePaint();
+    return true;
+  }
+
   /* ---------- 刷新界面 ---------- */
   function refreshAll() {
     refreshTabs();
@@ -1179,8 +1209,10 @@
     var pctx = pageSnap.getContext('2d');
 
     var overlay = h('div', 'eyedrop-overlay');
-    var tip = h('div', 'eyedrop-tip', '可拾取画布与界面任意位置颜色 · 单击确认 · Esc / 右键取消');
+    var tip = h('div', 'eyedrop-tip', '可拾取画布与界面任意位置颜色 · 单击确认 · 方向键微调取色点 · Esc / 右键取消');
     overlay.appendChild(tip);
+    var reticle = h('div', 'eyedrop-reticle');
+    overlay.appendChild(reticle);
 
     var loupe = h('div', 'eyedrop-loupe');
     var lcv = document.createElement('canvas');
@@ -1202,14 +1234,25 @@
     lctx.imageSmoothingEnabled = false;
     var active = true;
     var last = null;
+    var pickPt = null;
     var swallowTimer = 0;
 
-    function docPos(e) {
+    function docPos(pt) {
       var rect = els.view.getBoundingClientRect();
       var v = M.state.view;
       return {
-        x: (e.clientX - rect.left - v.x) / v.scale,
-        y: (e.clientY - rect.top - v.y) / v.scale
+        x: (pt.x - rect.left - v.x) / v.scale,
+        y: (pt.y - rect.top - v.y) / v.scale
+      };
+    }
+
+    // 文档像素中心对应的屏幕坐标
+    function clientForDoc(dx, dy) {
+      var rect = els.view.getBoundingClientRect();
+      var v = M.state.view;
+      return {
+        x: rect.left + v.x + (dx + 0.5) * v.scale,
+        y: rect.top + v.y + (dy + 0.5) * v.scale
       };
     }
 
@@ -1248,24 +1291,24 @@
       lctx.strokeRect(cx - 0.5, cy - 0.5, cell + 1, cell + 1);
     }
 
-    function placeLoupe(e) {
+    function placeLoupe(pt) {
       var lw = loupe.offsetWidth || 140;
       var lh = loupe.offsetHeight || 174;
-      var ox = e.clientX + 22;
-      var oy = e.clientY + 22;
-      if (ox + lw > window.innerWidth - 8) ox = e.clientX - lw - 22;
-      if (oy + lh > window.innerHeight - 8) oy = e.clientY - lh - 22;
+      var ox = pt.x + 22;
+      var oy = pt.y + 22;
+      if (ox + lw > window.innerWidth - 8) ox = pt.x - lw - 22;
+      if (oy + lh > window.innerHeight - 8) oy = pt.y - lh - 22;
       ox = Math.max(8, ox);
       oy = Math.max(8, oy);
       loupe.style.left = ox + 'px';
       loupe.style.top = oy + 'px';
     }
 
-    function sampleAt(e) {
-      var cx = e.clientX;
-      var cy = e.clientY;
+    function sampleAt(pt) {
+      var cx = pt.x;
+      var cy = pt.y;
       if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight) return null;
-      var p = docPos(e);
+      var p = docPos(pt);
       var dpx = Math.floor(p.x);
       var dpy = Math.floor(p.y);
       var overEl = document.elementFromPoint(cx, cy);
@@ -1292,19 +1335,25 @@
       return { src: src, px: px, py: py, sw: sw, sh: sh, hex: hex };
     }
 
-    function updateAt(e) {
-      var s = sampleAt(e);
+    function updateAt(pt) {
+      var s = sampleAt(pt);
       if (!s) {
         last = null;
+        pickPt = null;
         loupe.style.display = 'none';
+        reticle.style.display = 'none';
         return null;
       }
       last = s;
+      pickPt = { x: pt.x, y: pt.y };
       drawLoupe(s.src, s.px, s.py, s.sw, s.sh);
       chip.style.background = s.hex;
       hexEl.textContent = s.hex.toUpperCase();
       loupe.style.display = '';
-      placeLoupe(e);
+      placeLoupe(pt);
+      reticle.style.display = 'block';
+      reticle.style.left = pt.x + 'px';
+      reticle.style.top = pt.y + 'px';
       return s;
     }
 
@@ -1312,7 +1361,7 @@
       if (!active) return;
       e.preventDefault();
       e.stopPropagation();
-      updateAt(e);
+      updateAt({ x: e.clientX, y: e.clientY });
     }
 
     function onPickClick(e) {
@@ -1324,7 +1373,9 @@
         return;
       }
       if (e.button !== undefined && e.button !== 0) return;
-      var s = updateAt(e);
+      // 单击确认当前取色点（用方向键微调过的取色点也在此确认）
+      var pt = pickPt || { x: e.clientX, y: e.clientY };
+      var s = updateAt(pt);
       if (!s || !s.hex) return;
       var hex = s.hex;
       close(true);
@@ -1350,6 +1401,38 @@
         e.preventDefault();
         e.stopPropagation();
         close();
+        return;
+      }
+      // 方向键微调取色点：方向键 1px，Shift + 方向键 10px（画布内按文档像素，画布外按屏幕像素）
+      var k = String(e.key || '').toLowerCase();
+      if (k.indexOf('arrow') === 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        var step = e.shiftKey ? 10 : 1;
+        var dx = k === 'arrowleft' ? -step : k === 'arrowright' ? step : 0;
+        var dy = k === 'arrowup' ? -step : k === 'arrowdown' ? step : 0;
+        if (!dx && !dy) return;
+        if (!pickPt) {
+          updateAt(clientForDoc(Math.floor(doc.w / 2), Math.floor(doc.h / 2)));
+          if (!pickPt) return;
+        }
+        var cur = pickPt;
+        var p = docPos(cur);
+        var dpx = Math.floor(p.x);
+        var dpy = Math.floor(p.y);
+        var overEl = document.elementFromPoint(cur.x, cur.y);
+        var insideDoc = overEl === els.view && dpx >= 0 && dpy >= 0 && dpx < doc.w && dpy < doc.h;
+        var next;
+        if (insideDoc) {
+          next = clientForDoc(clamp(dpx + dx, 0, doc.w - 1), clamp(dpy + dy, 0, doc.h - 1));
+        } else {
+          next = {
+            x: clamp(cur.x + dx, 0, Math.max(0, window.innerWidth - 1)),
+            y: clamp(cur.y + dy, 0, Math.max(0, window.innerHeight - 1))
+          };
+        }
+        updateAt(next);
+        return;
       }
     }
 
@@ -4878,36 +4961,11 @@
 
       // 方向键微调选中的可移动图层：方向键 1px，Shift + 方向键 10px
       if (key.indexOf('arrow') === 0) {
-        var moveLayers = M.selectedLayers();
-        var arrowTargets = [];
-        for (var ai = 0; ai < moveLayers.length; ai++) {
-          var ml = moveLayers[ai];
-          if (ml.locked || !ml.visible) continue;
-          if (ml.type === 'gradient' || typeof ml.x === 'number') arrowTargets.push(ml);
-        }
-        if (!arrowTargets.length) return;
         var step = e.shiftKey ? 10 : 1;
         var ax = key === 'arrowleft' ? -step : key === 'arrowright' ? step : 0;
         var ay = key === 'arrowup' ? -step : key === 'arrowdown' ? step : 0;
         if (!ax && !ay) return;
-        e.preventDefault();
-        M.beginEdit();
-        for (var aii = 0; aii < arrowTargets.length; aii++) {
-          var al = arrowTargets[aii];
-          if (al.type === 'gradient') {
-            al.x1 += ax;
-            al.x2 += ax;
-            al.y1 += ay;
-            al.y2 += ay;
-          } else {
-            al.x += ax;
-            al.y += ay;
-          }
-        }
-        commit();
-        R.invalidate();
-        refreshThumbs();
-        schedulePaint();
+        if (moveSelectedBy(ax, ay)) e.preventDefault();
         return;
       }
 

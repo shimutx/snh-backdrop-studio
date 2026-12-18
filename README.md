@@ -89,7 +89,6 @@
 .
 ├── index.html        # 页面结构
 ├── favicon.svg       # 站点图标（SNH）
-├── favicon.ico       # 站点图标兼容格式
 ├── css/
 │   └── app.css       # 界面样式
 ├── js/

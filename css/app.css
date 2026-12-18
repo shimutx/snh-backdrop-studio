@@ -1134,6 +1134,42 @@ body.eyedrop-active * { cursor: crosshair !important; }
   user-select: none;
 }
 
+.eyedrop-reticle {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .8), inset 0 0 0 1px rgba(0, 0, 0, .55);
+  display: none;
+  pointer-events: none;
+  z-index: 10000;
+}
+.eyedrop-reticle::before,
+.eyedrop-reticle::after {
+  content: '';
+  position: absolute;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .7);
+}
+.eyedrop-reticle::before {
+  left: 50%;
+  top: -5px;
+  bottom: -5px;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.eyedrop-reticle::after {
+  top: 50%;
+  left: -5px;
+  right: -5px;
+  height: 1px;
+  margin-top: -0.5px;
+}
+
 .eyedrop-loupe {
   position: fixed;
   left: 0;
