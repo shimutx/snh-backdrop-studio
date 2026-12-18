@@ -11,28 +11,27 @@
     return (prefix || 'id') + '_' + seed.toString(36) + Math.random().toString(36).slice(2, 5);
   };
 
-  /* ---------- 参考线（程序 456×106 / 410×132 布局 ×3 等比放大） ----------
-     图标参考位 = 程序图标在画布上的最大占用区：程序会先把背景缩成 1/3 逻辑尺寸再按屏幕 DPI
-     拉伸，非整数倍率下图标矩形取整后会向外多占最多 1 个逻辑像素（= 画布 3px）。
-     把这 3px 余量算进参考位后，边框贴住参考位在画布上就是严丝合缝的，实机也不会被图标压住。 */
-  M.ICON_SAFE = 3;
+  /* ---------- 参考线（按程序实机渲染位置校准，画布为逻辑尺寸 ×3） ----------
+     图标逻辑占用区为 (66,54) 210×210；不同系统缩放下程序会把图标矩形取整到整像素（右侧 / 下侧最多偏移 1 像素），
+     这里取 100%~200% 缩放的最优折中位置 (+0.7px)，配合导出时向内补画 2px 防止漏光 / 偏移。
+     文字行盒高 60：标题行整体上移 1px，其余两行按实机文字墨迹中心校准，使衬底 / 线条上下居中。 */
   M.GUIDES = {
     achievement: {
       note: '推荐画布尺寸 1368×318，程序支持自适应高 DPI，兼容 8K 屏幕。',
-      icon: { x: 63, y: 51, w: 216, h: 216, round: false, label: '成就图标' },
+      icon: { x: 66.7, y: 54.7, w: 210, h: 210, round: false, label: '成就图标' },
       rows: [
-        { x: 339, y: 60, w: 760, h: 60, label: '成就标题' },
-        { x: 339, y: 141, w: 760, h: 60, label: '成就名称' },
-        { x: 339, y: 213, w: 760, h: 60, label: '成就描述' }
+        { x: 339, y: 61, w: 760, h: 60, label: '成就标题' },
+        { x: 339, y: 143, w: 760, h: 60, label: '成就名称' },
+        { x: 339, y: 215, w: 760, h: 60, label: '成就描述' }
       ]
     },
     friend: {
       note: '推荐画布尺寸 1368×318，程序支持自适应高 DPI，兼容 8K 屏幕。',
-      icon: { x: 63, y: 51, w: 216, h: 216, round: false, label: '好友头像' },
+      icon: { x: 66.7, y: 54.7, w: 210, h: 210, round: false, label: '好友头像' },
       rows: [
-        { x: 339, y: 60, w: 760, h: 60, label: '通知标题' },
-        { x: 339, y: 141, w: 760, h: 60, label: '好友通知标题' },
-        { x: 339, y: 213, w: 760, h: 60, label: '好友通知描述' }
+        { x: 339, y: 62, w: 760, h: 60, label: '通知标题' },
+        { x: 339, y: 143, w: 760, h: 60, label: '好友通知标题' },
+        { x: 339, y: 215, w: 760, h: 60, label: '好友通知描述' }
       ]
     },
     boot: {
@@ -176,9 +175,69 @@
     }
   };
 
-  // 取某张通知图的默认文案（未知槽位回退到该模板第一组）
+  /* ---------- 配置成就：预览通知 / 通知图的图标与三行文字 ---------- */
+  M.defaultAchievements = function () {
+    var slots = {};
+    ['achievement', 'friend', 'boot'].forEach(function (tplId) {
+      var base = M.PREVIEW_TEXTS[tplId];
+      Object.keys(base).forEach(function (key) {
+        slots[key] = { pick: -1, title: base[key][0], name: base[key][1], desc: base[key][2], iconSrc: '' };
+      });
+    });
+    return { appid: '', list: [], slots: slots };
+  };
+
+  // 兼容旧工程 / 缺字段的配置对象
+  M.normalizeAchievements = function (raw) {
+    var def = M.defaultAchievements();
+    if (!raw || typeof raw !== 'object') return def;
+    if (raw.appid !== undefined && raw.appid !== null) def.appid = String(raw.appid);
+    if (Array.isArray(raw.list)) {
+      for (var i = 0; i < raw.list.length && i < 500; i++) {
+        var a = raw.list[i] || {};
+        def.list.push({
+          id: String(a.id !== undefined ? a.id : (a.name || '')),
+          displayName: String(a.displayName !== undefined ? a.displayName : (a.name || '')),
+          desc: String(a.desc !== undefined ? a.desc : ''),
+          iconUrl: typeof a.iconUrl === 'string' ? a.iconUrl : '',
+          percent: typeof a.percent === 'number' ? a.percent : null
+        });
+      }
+    }
+    if (raw.slots && typeof raw.slots === 'object') {
+      Object.keys(def.slots).forEach(function (key) {
+        var src = raw.slots[key];
+        if (!src || typeof src !== 'object') return;
+        var dst = def.slots[key];
+        if (typeof src.title === 'string') dst.title = src.title;
+        if (typeof src.name === 'string') dst.name = src.name;
+        if (typeof src.desc === 'string') dst.desc = src.desc;
+        if (typeof src.iconSrc === 'string') dst.iconSrc = src.iconSrc;
+        if (typeof src.pick === 'number' && isFinite(src.pick)) dst.pick = Math.floor(src.pick);
+      });
+    }
+    return def;
+  };
+
+  M.state.achievements = M.defaultAchievements();
+
+  // 取某张通知图的文案（优先使用「配置成就」里对应槽位的自定义文字；未知槽位回退到该模板第一组）
   M.previewTexts = function (tplId, slotKey) {
+    var ac = M.state.achievements;
     var m = M.PREVIEW_TEXTS[tplId];
+    var key = slotKey;
+    if (ac && ac.slots) {
+      if (!key || !ac.slots[key]) {
+        if (m) {
+          var ks = Object.keys(m);
+          if (ks.length) key = ks[0];
+        }
+      }
+      if (key && ac.slots[key]) {
+        var sc = ac.slots[key];
+        return [sc.title || '', sc.name || '', sc.desc || ''];
+      }
+    }
     if (!m) return null;
     var t = m[slotKey];
     if (!t) {
@@ -186,6 +245,15 @@
       t = keys.length ? m[keys[0]] : null;
     }
     return t ? t.slice() : null;
+  };
+
+  // 某张成就通知自定义图标的图片记录（未上传则返回 null，绘制时回退占位图标）
+  M.achIconRec = function (slotKey) {
+    var ac = M.state.achievements;
+    if (!ac || !ac.slots || !slotKey) return null;
+    var sc = ac.slots[slotKey];
+    if (!sc || !sc.iconSrc) return null;
+    return M.imgOf(sc.iconSrc);
   };
 
   // 合并掉落文字样式与文案，得到最终绘制用的三行内容（texts 可自定义）
@@ -213,9 +281,21 @@
   };
 
   /* ---------- 版本与更新日志 ---------- */
-  M.VERSION = '1.0.0';
+  M.VERSION = '1.1.0';
   M.BILIBILI = 'https://space.bilibili.com/6683028';
   M.CHANGELOG = [
+    {
+      v: '1.1.0',
+      date: '2026-12-18',
+      items: [
+        '线条新增「左实右隐」「右实左隐」「渐隐虚线」三种样式',
+        '支持方向键微调选中图层，吸管取色点也可用方向键微调',
+        '主题海报通知图新增边缘线选项',
+        '新增配置成就：粘贴成就 JSON，配置成就 / 好友 / 启动通知的图标与文案',
+        '新增导出主题包：支持成就 / 好友 / 启动三套主题，可自定义 template.json 并随游戏切换',
+        '组内图片支持批量重命名与双击改名，背景文件名可修改并同步到组'
+      ]
+    },
     {
       v: '1.0.0',
       date: '2026-12-16',
@@ -512,7 +592,7 @@
     return M.BORDER_COLORS[0].hex;
   };
 
-  // 贴合图标：描边内缘正好贴住图标参考位（参考位已含程序缩放取整的 3px 余量），线宽全部落在图标外侧
+  // 贴合图标：描边内缘正好贴住程序实际图标区域，线宽全部落在图标外侧
   M.fitBorderToIcon = function (L, doc) {
     var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
     var t = Math.max(1, Number(L.thick) || 6);
@@ -523,6 +603,22 @@
     if (ic.round) L.shape = 'circle';
     else if (L.shape === 'circle') L.shape = 'rect';
     return L;
+  };
+
+  // 判断边框是否处于「贴合图标」状态（内缘与图标参考位重合，兼容旧工程 1~2px 误差）
+  M.borderFitsIcon = function (L, doc) {
+    if (!L || L.type !== 'border') return false;
+    var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
+    if (!ic) return false;
+    var t = L.thick === undefined ? 6 : Number(L.thick);
+    var w = Number(L.w) || 0;
+    var h = Number(L.h) || 0;
+    var x = Number(L.x) || 0;
+    var y = Number(L.y) || 0;
+    var ix = x - w / 2 + t / 2;
+    var iy = y - h / 2 + t / 2;
+    return Math.abs(ix - ic.x) <= 2.5 && Math.abs(iy - ic.y) <= 2.5 &&
+      Math.abs((w - t) - ic.w) <= 2.5 && Math.abs((h - t) - ic.h) <= 2.5;
   };
 
   // 只居中到图标中心，不改动当前大小（改完大小后用来重新对齐）
@@ -587,13 +683,16 @@
   ];
 
   // 把线条放到第 idx 行文字下方，左对齐这一行的起始位置（保持用户设定的长度不变）
+  // 纵向：有下一行时放在两行之间的空隙正中，最后一行放在行下方 8px
   M.fitLineToRow = function (L, doc, idx) {
     var g = M.GUIDES[doc.tplId] || M.GUIDES.achievement;
     var row = g.rows[idx] || g.rows[0];
     var len = Math.max(8, Number(L.w) || 400);
     L.w = len;
     L.x = row.x + len / 2;
-    L.y = Math.min(doc.h - 4, row.y + row.h + 8);
+    var bottom = row.y + row.h;
+    var next = g.rows[idx + 1];
+    L.y = Math.min(doc.h - 4, next ? (bottom + next.y) / 2 : bottom + 8);
     return L;
   };
 
@@ -610,7 +709,7 @@
       x: 0,
       y: 0,
       w: 700,
-      thick: 3,
+      thick: 4,
       glow: 8,
       hex: M.borderDefaultHex(),
       hex2: '#ffffff'

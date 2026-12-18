@@ -699,7 +699,7 @@
     ctx.closePath();
   }
 
-  function drawBorderLayer(ctx, L) {
+  function drawBorderLayer(ctx, L, lipInset) {
     var w = Math.max(4, Number(L.w) || 0);
     var h = Math.max(4, Number(L.h) || 0);
     var x = L.x - w / 2;
@@ -1005,6 +1005,61 @@
       ctx.lineWidth = thick;
       ctx.strokeStyle = hex;
       ctx.stroke();
+    }
+
+    // 导出时贴合图标的边框向内补画 1px 藏在图标下方（只延伸主环内缘，不改动原样式几何与外侧装饰）
+    var skipLip = style === 'beads' || style === 'corners' || style === 'tech' || style === 'frame' || style === 'stars';
+    if (lipInset > 0 && !skipLip) {
+      var li = lipInset;
+      var lx = x + thick / 2 + li / 2;
+      var ly = y + thick / 2 + li / 2;
+      var lw = w - thick - li;
+      var lh = h - thick - li;
+      if (lw > 0.5 && lh > 0.5) {
+        var lr = shape === 'rect' ? Math.max(0, radius - thick / 2 - li / 2) : radius;
+        ctx.save();
+        ctx.lineJoin = 'miter';
+        ctx.lineCap = 'butt';
+        ctx.setLineDash([]);
+        borderPath(ctx, lx, ly, lw, lh, shape, lr);
+        ctx.lineWidth = li;
+        if (style === 'gradient') {
+          var lgrad = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+          lgrad.addColorStop(0, hex);
+          lgrad.addColorStop(1, hex2);
+          ctx.strokeStyle = lgrad;
+        } else if (style === 'bevel') {
+          var lbg = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+          lbg.addColorStop(0, mixHex(hex, '#ffffff', 0.62));
+          lbg.addColorStop(0.45, hex);
+          lbg.addColorStop(1, mixHex(hex, '#000000', 0.55));
+          ctx.strokeStyle = lbg;
+        } else if (style === 'rainbow') {
+          var lbaseHue = hexHue(hex);
+          var lrg;
+          if (typeof ctx.createConicGradient === 'function') {
+            lrg = ctx.createConicGradient(-Math.PI / 2, L.x, L.y);
+          } else {
+            lrg = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+          }
+          for (var lrk = 0; lrk <= 7; lrk++) {
+            lrg.addColorStop(lrk / 7, hslCss(lbaseHue + lrk * (360 / 7), 0.92, 0.63));
+          }
+          ctx.strokeStyle = lrg;
+        } else if (style === 'dashed') {
+          ctx.strokeStyle = hex;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([Math.max(4, thick * 2.4), Math.max(3, thick * 1.7)]);
+        } else if (style === 'dotted') {
+          ctx.strokeStyle = hex;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([Math.max(0.5, thick * 0.04), Math.max(4, thick * 2.2)]);
+        } else {
+          ctx.strokeStyle = hex;
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -1445,7 +1500,7 @@
     ctx.restore();
   }
 
-  function drawLayer(ctx, L, doc) {
+  function drawLayer(ctx, L, doc, opts) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, L.opacity));
     ctx.globalCompositeOperation = BLEND_MAP[L.blend] || 'source-over';
@@ -1458,7 +1513,9 @@
     } else if (L.type === 'image') {
       drawImageLayer(ctx, L, doc);
     } else if (L.type === 'border') {
-      drawBorderLayer(ctx, L);
+      // 导出背景时，贴合图标的边框向内补画 1px（缩在图标下方），避免程序缩放取整产生漏光缝隙
+      var lip = (opts && opts.borderInset > 0 && M.borderFitsIcon(L, doc)) ? (Number(opts.borderInset) || 0) : 0;
+      drawBorderLayer(ctx, L, lip);
     } else if (L.type === 'line') {
       drawLineLayer(ctx, L);
     } else if (L.type === 'backdrop') {
@@ -1470,7 +1527,7 @@
   }
 
   /* ---------- 合成 ---------- */
-  function build(slot, doc) {
+  function build(slot, doc, opts) {
     var cv = makeCanvas(doc.w, doc.h);
     var ctx = cv.getContext('2d');
     ctx.fillStyle = doc.bg;
@@ -1478,7 +1535,7 @@
     // 数组末尾 = 图层列表最上面 = 最后绘制，与 PS 的层叠关系一致
     var layers = slot.layers;
     for (var i = 0; i < layers.length; i++) {
-      if (layers[i].visible) drawLayer(ctx, layers[i], doc);
+      if (layers[i].visible) drawLayer(ctx, layers[i], doc, opts);
     }
     return cv;
   }
@@ -1498,6 +1555,15 @@
     cacheMap.set(slot.id, { key: key, canvas: cv });
     if (cacheMap.size > 8) cacheMap.delete(cacheMap.keys().next().value);
     return cv;
+  };
+
+  R.EXPORT_BORDER_INSET = 2;
+
+  // 导出背景专用：贴合图标的边框自动向内多画 2px 藏在图标下方，覆盖 100%~200% 系统缩放的取整偏移、避免漏光
+  R.composeExport = function (slot, doc) {
+    doc = doc || M.doc();
+    if (!slot) return makeCanvas(doc.w, doc.h);
+    return build(slot, doc, { borderInset: R.EXPORT_BORDER_INSET });
   };
 
   R.invalidate = function () {
@@ -1683,7 +1749,8 @@
 
       ctx.font = (item.bold ? '700 ' : '400 ') + fs + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
       ctx.fillStyle = color;
-      ctx.fillText(item.text, x, cy + fs * 0.02);
+      // Canvas 的 middle 基线会让中文墨迹偏上约 3px，这里补偿到与程序实机文字位置一致
+      ctx.fillText(item.text, x, cy + fs * 0.095);
     }
   }
 
@@ -1695,14 +1762,14 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
 
-    // 图标位：占位图标（程序内可替换），启动通知为圆形
-    if (g.icon) drawIconPlaceholder(ctx, g.icon);
+    // 图标位：成就通知优先使用「配置成就」上传的图标，否则用占位图标；启动通知为圆形
+    if (g.icon) drawNoticeIcon(ctx, g.icon, slot && slot.key);
     drawPreviewRows(ctx, doc, rows);
     ctx.restore();
   }
 
   // 通知成品图（背景图层 + 预览图标与文字）：海报「通知图」与选择弹窗缩略图使用
-  R.buildNotice = function (doc, slot, texts) {
+  R.buildNotice = function (doc, slot, texts, iconSrc) {
     var cv = build(slot, doc);
     var rows = M.previewRows(doc.tplId, slot && slot.key, texts);
     var g = M.GUIDES[doc.tplId];
@@ -1711,7 +1778,7 @@
       ctx.save();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      if (g.icon) drawIconPlaceholder(ctx, g.icon);
+      if (g.icon) drawNoticeIcon(ctx, g.icon, slot && slot.key, iconSrc);
       drawPreviewRows(ctx, doc, rows);
       ctx.restore();
     }
@@ -1752,6 +1819,32 @@
     ctx.restore();
     return out;
   };
+
+  /* 通知图标位：优先用该通知图层单独设置的图标，其次用「配置成就」里对应槽位的图标，否则画 SNH 占位图标 */
+  function drawNoticeIcon(ctx, ic, slotKey, iconOverride) {
+    var rec = null;
+    if (iconOverride) rec = M.imgOf(iconOverride);
+    if (!rec || !rec.el) rec = M.achIconRec ? M.achIconRec(slotKey) : null;
+    if (!rec || !rec.el) {
+      drawIconPlaceholder(ctx, ic);
+      return;
+    }
+    var size = Math.min(ic.w, ic.h);
+    var cx = ic.x + ic.w / 2;
+    var cy = ic.y + ic.h / 2;
+    ctx.save();
+    ctx.beginPath();
+    if (ic.round) ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
+    else ctx.rect(ic.x, ic.y, ic.w, ic.h);
+    ctx.clip();
+    var iw = rec.w || rec.el.width || 1;
+    var ih = rec.h || rec.el.height || 1;
+    var k = Math.max(ic.w / iw, ic.h / ih);
+    var dw = iw * k;
+    var dh = ih * k;
+    ctx.drawImage(rec.el, cx - dw / 2, cy - dh / 2, dw, dh);
+    ctx.restore();
+  }
 
   /* 图标位占位图：方形直角 / 圆形，标识图像可被程序替换 */
   function drawIconPlaceholder(ctx, ic) {
