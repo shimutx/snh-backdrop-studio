@@ -595,7 +595,7 @@
   // 贴合图标：描边内缘正好贴住程序实际图标区域，线宽全部落在图标外侧
   M.fitBorderToIcon = function (L, doc) {
     var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
-    var t = Math.max(1, Number(L.thick) || 6);
+    var t = Math.max(1, Number(L.thick) || 8);
     L.x = ic.x + ic.w / 2;
     L.y = ic.y + ic.h / 2;
     L.w = ic.w + t;
@@ -610,7 +610,7 @@
     if (!L || L.type !== 'border') return false;
     var ic = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
     if (!ic) return false;
-    var t = L.thick === undefined ? 6 : Number(L.thick);
+    var t = L.thick === undefined ? 8 : Number(L.thick);
     var w = Number(L.w) || 0;
     var h = Number(L.h) || 0;
     var x = Number(L.x) || 0;
@@ -645,7 +645,7 @@
       y: 0,
       w: 10,
       h: 10,
-      thick: 6,
+      thick: 8,
       glow: 12,
       lockRatio: true,
       hex: M.borderDefaultHex(slotKey),

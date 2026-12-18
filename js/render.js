@@ -706,7 +706,7 @@
     var y = L.y - h / 2;
     var hex = L.hex || '#ffc94a';
     var hex2 = L.hex2 || '#ffffff';
-    var thick = Math.max(0.5, Math.min(80, L.thick === undefined ? 6 : Number(L.thick)));
+    var thick = Math.max(0.5, Math.min(80, L.thick === undefined ? 8 : Number(L.thick)));
     var glow = Math.max(0, Math.min(80, L.glow === undefined ? 12 : Number(L.glow)));
     var shape = L.shape || 'rect';
     var radius = L.radius === undefined ? 18 : Number(L.radius);
@@ -2326,7 +2326,7 @@
   R.pointInBorder = function (layer, p) {
     var w = Math.max(4, Number(layer.w) || 0);
     var h = Math.max(4, Number(layer.h) || 0);
-    var thick = Math.max(1, Number(layer.thick) || 6);
+    var thick = Math.max(1, Number(layer.thick) || 8);
     var dx = p.x - layer.x;
     var dy = p.y - layer.y;
     var hw = w / 2;
