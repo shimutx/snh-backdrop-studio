@@ -2890,7 +2890,18 @@
       value: L.thick,
       format: function (v) { return Math.round(v) + 'px'; },
       get: function () { return L.thick; },
-      onInput: function (v) { L.thick = v; }
+      onInput: function (v) {
+        // 处于「贴合图标」状态时，改粗细会保持内缘仍贴住图标并向外扩展
+        var wasFit = M.borderFitsIcon(L, doc);
+        L.thick = v;
+        if (wasFit) {
+          var fitIc = (M.GUIDES[doc.tplId] || M.GUIDES.achievement).icon;
+          L.x = fitIc.x + fitIc.w / 2;
+          L.y = fitIc.y + fitIc.h / 2;
+          L.w = fitIc.w + v;
+          L.h = fitIc.h + v;
+        }
+      }
     }));
 
     b.body.appendChild(sliderRow({

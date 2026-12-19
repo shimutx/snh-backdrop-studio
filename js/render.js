@@ -897,10 +897,13 @@
       ctx.lineWidth = thick;
       ctx.strokeStyle = rainbowStyle();
       ctx.stroke();
-      borderPath(ctx, x, y, w, h, shape, radius);
-      ctx.lineWidth = Math.max(1, thick * 0.2);
-      ctx.strokeStyle = 'rgba(255,255,255,.38)';
-      ctx.stroke();
+      // 内缘细高光：贴着图标内缘画，避免在彩色环带正中间出现一条白线
+      var rbHl = Math.max(1, thick * 0.2);
+      if (insetBorder(ctx, x, y, w, h, Math.max(0, (thick - rbHl) / 2), shape, radius)) {
+        ctx.lineWidth = rbHl;
+        ctx.strokeStyle = 'rgba(255,255,255,.38)';
+        ctx.stroke();
+      }
     } else if (style === 'tech') {
       var tthin = Math.max(1, thick * 0.36);
       if (shape === 'circle') {
@@ -934,14 +937,22 @@
         diamond(ctx, gems[k][0], gems[k][1], rs, hex2, hex, Math.max(1, thick * 0.22));
       }
     } else if (style === 'frame') {
-      // 双框：贴边细框 + 外层粗框
-      borderPath(ctx, x, y, w, h, shape, radius);
-      ctx.lineWidth = Math.max(1, thick * 0.4);
-      ctx.strokeStyle = hex2;
-      ctx.stroke();
-      var fw = Math.max(1.5, thick * 0.85);
-      var fgap = Math.max(4, thick * 1.2);
-      strokeExpanded(ctx, x, y, w, h, shape, radius, thick / 2 + fgap + fw / 2, fw, hex);
+      // 双框：内缘贴住图标的细框 + 适度间距 + 外层粗框（间距按内框外缘到外框内缘计算）
+      var fIn = Math.max(1, thick * 0.4);
+      if (insetBorder(ctx, x, y, w, h, Math.max(0, (thick - fIn) / 2), shape, radius)) {
+        ctx.lineWidth = fIn;
+        ctx.strokeStyle = hex2;
+        ctx.stroke();
+      } else {
+        borderPath(ctx, x, y, w, h, shape, radius);
+        ctx.lineWidth = fIn;
+        ctx.strokeStyle = hex2;
+        ctx.stroke();
+      }
+      var fw = Math.max(2, thick * 0.75);
+      var fgap = Math.max(2.5, thick * 0.45);
+      var fOut = fIn + fgap + fw / 2 - thick / 2;
+      strokeExpanded(ctx, x, y, w, h, shape, radius, fOut, fw, hex);
     } else if (style === 'triple') {
       mainStroke();
       var tthin2 = Math.max(1, thick * 0.34);
@@ -949,15 +960,52 @@
       var o1 = thick / 2 + tgap + tthin2 / 2;
       strokeExpanded(ctx, x, y, w, h, shape, radius, o1, tthin2, hex2);
       strokeExpanded(ctx, x, y, w, h, shape, radius, o1 + tthin2 + tgap, tthin2, cssColor(hex2, 0.65));
-    } else if (style === 'stars') {
-      borderPath(ctx, x, y, w, h, shape, radius);
-      ctx.lineWidth = Math.max(1, thick * 0.5);
-      ctx.strokeStyle = hex;
-      ctx.stroke();
-      var sR = Math.min(Math.max(thick * 2.2, 7), minSide * 0.24);
-      var sc = outerCorners(L, x, y, w, h, shape, thick * 0.15);
-      for (var sk = 0; sk < sc.length; sk++) {
-        star4(ctx, sc[sk][0], sc[sk][1], sR, hex2, hex, Math.max(1, thick * 0.18));
+    } else if (style === 'sheen') {
+      // 流光：环带内金属光泽渐变 + 斜向高光带 + 同色柔和外发光
+      var shOut = thick / 2;
+      var shIw = w - thick;
+      var shIh = h - thick;
+      if (shIw > 2 && shIh > 2) {
+        if (glow > 0) {
+          ctx.save();
+          ctx.filter = 'blur(' + Math.max(1.5, Math.min(18, glow * 0.6)) + 'px)';
+          borderPath(ctx, x, y, w, h, shape, radius);
+          ctx.lineWidth = thick;
+          ctx.strokeStyle = hex;
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.beginPath();
+        addBorderSub(ctx, x - shOut, y - shOut, w + thick, h + thick, shape, (radius || 0) + shOut);
+        addBorderSub(ctx, x + shOut, y + shOut, shIw, shIh, shape, Math.max(0, (radius || 0) - shOut));
+        ctx.clip('evenodd');
+        var shX = x - shOut;
+        var shY = y - shOut;
+        var shW = w + thick;
+        var shH = h + thick;
+        var mg = ctx.createLinearGradient(shX, shY, shX + shW, shY + shH);
+        mg.addColorStop(0, mixHex(hex, '#000000', 0.45));
+        mg.addColorStop(0.28, hex);
+        mg.addColorStop(0.48, mixHex(hex, '#ffffff', 0.55));
+        mg.addColorStop(0.66, hex);
+        mg.addColorStop(1, mixHex(hex, '#000000', 0.45));
+        ctx.fillStyle = mg;
+        ctx.fillRect(shX, shY, shW, shH);
+        var sg = ctx.createLinearGradient(shX, shY, shX + shW, shY);
+        sg.addColorStop(0, cssColor(hex2, 0));
+        sg.addColorStop(0.18, cssColor(hex2, 0));
+        sg.addColorStop(0.26, cssColor(hex2, 0.55));
+        sg.addColorStop(0.34, cssColor(hex2, 0));
+        sg.addColorStop(0.56, cssColor(hex2, 0));
+        sg.addColorStop(0.63, cssColor(hex2, 0.32));
+        sg.addColorStop(0.70, cssColor(hex2, 0));
+        sg.addColorStop(1, cssColor(hex2, 0));
+        ctx.fillStyle = sg;
+        ctx.fillRect(shX, shY, shW, shH);
+        ctx.restore();
+      } else {
+        mainStroke();
       }
     } else if (style === 'sparkle') {
       mainStroke();
@@ -1008,7 +1056,7 @@
     }
 
     // 导出时贴合图标的边框向内补画 1px 藏在图标下方（只延伸主环内缘，不改动原样式几何与外侧装饰）
-    var skipLip = style === 'beads' || style === 'corners' || style === 'tech' || style === 'frame' || style === 'stars';
+    var skipLip = style === 'beads' || style === 'corners' || style === 'tech' || style === 'frame';
     if (lipInset > 0 && !skipLip) {
       var li = lipInset;
       var lx = x + thick / 2 + li / 2;

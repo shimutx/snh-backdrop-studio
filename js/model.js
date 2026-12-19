@@ -628,7 +628,7 @@
     ['ornate', '花饰'],
     ['frame', '双框'],
     ['triple', '三线'],
-    ['stars', '星饰'],
+    ['sheen', '流光'],
     ['sparkle', '星芒'],
     ['stripes', '斜纹'],
     ['rainbow', '虹彩']
