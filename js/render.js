@@ -1526,6 +1526,41 @@
     ctx.restore();
   }
 
+  // 把若干图片图层按当前层叠顺序合成为一张透明画布，并按非透明像素裁切；无可见内容返回 null
+  R.flattenImageLayers = function (layers, doc) {
+    var full = makeCanvas(doc.w, doc.h);
+    var fctx = full.getContext('2d');
+    fctx.setTransform(1, 0, 0, 1, 0, 0);
+    fctx.clearRect(0, 0, doc.w, doc.h);
+    for (var i = 0; i < layers.length; i++) {
+      if (layers[i] && layers[i].visible) drawLayer(fctx, layers[i], doc);
+    }
+    var W = doc.w;
+    var H = doc.h;
+    var data = fctx.getImageData(0, 0, W, H).data;
+    var minX = W;
+    var minY = H;
+    var maxX = -1;
+    var maxY = -1;
+    for (var y = 0; y < H; y++) {
+      var row = y * W * 4;
+      for (var x = 0; x < W; x++) {
+        if (data[row + x * 4 + 3] > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return null;
+    var bw = maxX - minX + 1;
+    var bh = maxY - minY + 1;
+    var out = makeCanvas(bw, bh);
+    out.getContext('2d').drawImage(full, minX, minY, bw, bh, 0, 0, bw, bh);
+    return { canvas: out, x: minX, y: minY, w: bw, h: bh };
+  };
+
   /* ---------- 合成 ---------- */
   function build(slot, doc, opts) {
     var cv = makeCanvas(doc.w, doc.h);

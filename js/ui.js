@@ -664,6 +664,90 @@
     }
   }
 
+  /* 把选中的多张图片图层按当前显示效果合并为一张图片图层（可撤销） */
+  function mergeSelectedImages() {
+    var slot = M.slot();
+    if (!slot) return;
+    var selected = M.selectedLayers();
+    if (selected.length < 2) return;
+    var images = [];
+    for (var i = 0; i < selected.length; i++) {
+      if (selected[i].type === 'image') images.push(selected[i]);
+    }
+    if (images.length !== selected.length) {
+      toast('只能合并图片图层', 'err');
+      return;
+    }
+    for (var k = 0; k < images.length; k++) {
+      if (images[k].locked) {
+        toast('所选图层包含锁定图层，请先解锁再合并', 'err');
+        return;
+      }
+    }
+    var hasVisible = false;
+    for (var v = 0; v < images.length; v++) {
+      if (images[v].visible) { hasVisible = true; break; }
+    }
+    if (!hasVisible) {
+      toast('所选图片图层均已隐藏，无法合并', 'err');
+      return;
+    }
+    var ids = images.map(function (l) { return l.id; });
+    var flat = R.flattenImageLayers(images, M.canvasDoc(slot, M.doc()));
+    if (!flat) {
+      toast('所选图片图层没有可合并的内容', 'err');
+      return;
+    }
+    var hasSame = false;
+    for (var n = 0; n < slot.layers.length; n++) {
+      if (slot.layers[n].name === '合并图片') { hasSame = true; break; }
+    }
+    var mergedName = hasSame ? M.nextLayerName(slot, '合并图片') : '合并图片';
+    var dataUrl = flat.canvas.toDataURL('image/png');
+    var targetSlotId = slot.id;
+    M.addImageFromSrc(dataUrl, mergedName).then(function (rec) {
+      var slotNow = M.slot();
+      if (!slotNow || slotNow.id !== targetSlotId) return;
+      var curIds = ids.filter(function (id) {
+        return slotNow.layers.some(function (l) { return l.id === id; });
+      });
+      if (curIds.length < 2) return;
+      var topIdx = -1;
+      for (var a = 0; a < slotNow.layers.length; a++) {
+        if (curIds.indexOf(slotNow.layers[a].id) >= 0) topIdx = a;
+      }
+      var insertAt = 0;
+      for (var b = 0; b < topIdx; b++) {
+        if (curIds.indexOf(slotNow.layers[b].id) < 0) insertAt++;
+      }
+      M.beginEdit();
+      var kept = [];
+      for (var c = 0; c < slotNow.layers.length; c++) {
+        if (curIds.indexOf(slotNow.layers[c].id) < 0) kept.push(slotNow.layers[c]);
+      }
+      var docNow = M.canvasDoc(slotNow, M.doc());
+      var merged = M.makeImageLayer(rec, docNow);
+      merged.name = mergedName;
+      merged.x = flat.x + flat.w / 2;
+      merged.y = flat.y + flat.h / 2;
+      merged.sx = 1;
+      merged.sy = 1;
+      kept.splice(Math.min(insertAt, kept.length), 0, merged);
+      slotNow.layers = kept;
+      M.endEdit();
+      R.invalidate();
+      focusLayer(merged.id);
+      refreshLayers();
+      refreshThumbs();
+      refreshProps();
+      R.paint();
+      autosave();
+      toast('已合并 ' + images.length + ' 张图片图层');
+    }).catch(function () {
+      toast('合并图片失败', 'err');
+    });
+  }
+
   /* ---------- 属性面板控件 ---------- */
   function block(title, kindText) {
     var root = h('section', 'pblock');
@@ -1807,6 +1891,16 @@
       mopBox.appendChild(mLockWrap);
       mopRow.appendChild(mopBox);
       mb.body.appendChild(mopRow);
+      var allImageSel = selected.every(function (sL) { return sL.type === 'image'; });
+      if (allImageSel) {
+        var mergeRow = h('div', 'btn-row');
+        var mergeBtn = h('button', 'mini', '合并图片');
+        mergeBtn.id = 'btnMergeImages';
+        mergeBtn.title = '把所选图片图层按当前显示效果合并为一张图片图层（可撤销）';
+        mergeBtn.addEventListener('click', mergeSelectedImages);
+        mergeRow.appendChild(mergeBtn);
+        mb.body.appendChild(mergeRow);
+      }
       host.appendChild(mb.root);
       settle();
       return;
@@ -4068,10 +4162,25 @@
   }
 
   function collectProject() {
+    // 只写入当前工程实际引用到的图片（图层 srcId / 成就图标），避免撤销历史或合并后残留的旧图片撑大工程与自动暂存
+    var usedImg = {};
+    Object.keys(M.state.docs || {}).forEach(function (tid) {
+      var d = M.state.docs[tid];
+      if (!d || !d.slots) return;
+      d.slots.forEach(function (slot) {
+        (slot.layers || []).forEach(function (L) {
+          if (L && L.type === 'image' && L.srcId) usedImg[L.srcId] = true;
+        });
+      });
+    });
+    var achText = '';
+    try { achText = JSON.stringify(M.state.achievements || {}); } catch (e) { achText = ''; }
     var images = {};
     Object.keys(M.state.images).forEach(function (id) {
       var rec = M.state.images[id];
-      if (rec && rec.src) images[id] = { src: rec.src, name: rec.name };
+      if (!rec || !rec.src) return;
+      if (!usedImg[id] && achText.indexOf(id) < 0) return;
+      images[id] = { src: rec.src, name: rec.name };
     });
     return {
       app: 'SNH Backdrop Studio',
@@ -5266,7 +5375,7 @@
     openBtn.title = '在新标签页打开 Steam 成就接口地址；复制页面返回的 JSON 粘贴到下方解析';
     row1.appendChild(openBtn);
     imp.appendChild(row1);
-    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「打开成就接口」（国内需加速器）→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制 JSON，粘贴到下方解析。'));
+    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「打开成就接口」（可能需要加速器）→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制 JSON，粘贴到下方解析。'));
     var ta = document.createElement('textarea');
     ta.className = 'text mono ach-json';
     ta.rows = 3;
