@@ -336,6 +336,59 @@
   var currentPack = null;
   var currentCfg = null;
 
+  function defaultCfg(pack) {
+    return { name: '「' + pack.short + '」SNH主题', description: '', fields: pack.defaults(), dirty: false };
+  }
+
+  function normalizeCfg(pack, raw) {
+    var base = defaultCfg(pack);
+    if (!raw || typeof raw !== 'object') return base;
+    var srcFields = raw.fields && typeof raw.fields === 'object' ? raw.fields : {};
+    var fields = {};
+    Object.keys(base.fields).forEach(function (k) {
+      var v = srcFields[k];
+      fields[k] = (v !== undefined && v !== null) ? v : base.fields[k];
+    });
+    return {
+      name: typeof raw.name === 'string' ? raw.name : base.name,
+      description: typeof raw.description === 'string' ? raw.description : '',
+      fields: fields,
+      dirty: true
+    };
+  }
+
+  // 修改过主题包配置时标记为已修改并触发工程自动暂存
+  function notifyDirty(cfg) {
+    if (cfg) cfg.dirty = true;
+    if (SNH.ui && SNH.ui.projectChanged) SNH.ui.projectChanged();
+  }
+
+  function getSavedConfigs() {
+    var out = {};
+    Object.keys(saved).forEach(function (tplId) {
+      var cfg = saved[tplId];
+      if (!cfg || !cfg.dirty) return;
+      var fields = {};
+      Object.keys(cfg.fields || {}).forEach(function (k) { fields[k] = cfg.fields[k]; });
+      out[tplId] = {
+        name: String(cfg.name === undefined || cfg.name === null ? '' : cfg.name),
+        description: String(cfg.description === undefined || cfg.description === null ? '' : cfg.description),
+        fields: fields
+      };
+    });
+    return out;
+  }
+
+  function setSavedConfigs(data) {
+    saved = {};
+    if (!data || typeof data !== 'object') return;
+    Object.keys(PACKS).forEach(function (tplId) {
+      if (data[tplId] && typeof data[tplId] === 'object') {
+        saved[tplId] = normalizeCfg(PACKS[tplId], data[tplId]);
+      }
+    });
+  }
+
   function findSlot(doc, key) {
     if (!doc) return null;
     for (var i = 0; i < doc.slots.length; i++) {
@@ -393,7 +446,10 @@
       var cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = !!cfg.fields[def.key];
-      cb.addEventListener('change', function () { cfg.fields[def.key] = cb.checked; });
+      cb.addEventListener('change', function () {
+        cfg.fields[def.key] = cb.checked;
+        notifyDirty(cfg);
+      });
       cw.appendChild(cb);
       cw.appendChild(h('span', null, def.label));
       grid.appendChild(cw);
@@ -418,7 +474,10 @@
         input.appendChild(op);
       });
       input.value = String(cfg.fields[def.key]);
-      input.addEventListener('change', function () { cfg.fields[def.key] = input.value; });
+      input.addEventListener('change', function () {
+        cfg.fields[def.key] = input.value;
+        notifyDirty(cfg);
+      });
     } else if (def.type === 'int' || def.type === 'float') {
       input = document.createElement('input');
       input.type = 'number';
@@ -427,14 +486,20 @@
       if (def.max !== undefined) input.max = String(def.max);
       if (def.step !== undefined) input.step = String(def.step);
       input.value = String(cfg.fields[def.key]);
-      input.addEventListener('input', function () { cfg.fields[def.key] = input.value; });
+      input.addEventListener('input', function () {
+        cfg.fields[def.key] = input.value;
+        notifyDirty(cfg);
+      });
     } else {
       input = document.createElement('input');
       input.type = 'text';
       input.className = 'text tp-input';
       input.spellcheck = false;
       input.value = String(cfg.fields[def.key] === undefined ? '' : cfg.fields[def.key]);
-      input.addEventListener('input', function () { cfg.fields[def.key] = input.value; });
+      input.addEventListener('input', function () {
+        cfg.fields[def.key] = input.value;
+        notifyDirty(cfg);
+      });
     }
     row.appendChild(input);
     grid.appendChild(row);
@@ -482,10 +547,12 @@
       nameIn.value = cur;
       cfg.name = cur;
       syncSwitch();
+      notifyDirty(cfg);
     });
     nameIn.addEventListener('input', function () {
       cfg.name = nameIn.value;
       syncSwitch();
+      notifyDirty(cfg);
     });
     nameRow.appendChild(swBtn);
     top.appendChild(nameRow);
@@ -498,7 +565,10 @@
     ta.rows = 2;
     ta.placeholder = '可填写主题说明、作者署名等，支持 \\n 换行';
     ta.value = cfg.description || '';
-    ta.addEventListener('input', function () { cfg.description = ta.value; });
+    ta.addEventListener('input', function () {
+      cfg.description = ta.value;
+      notifyDirty(cfg);
+    });
     descRow.appendChild(ta);
     top.appendChild(descRow);
     bodyEl.appendChild(top);
@@ -557,6 +627,7 @@
     resetBtn.addEventListener('click', function () {
       cfg.fields = pack.defaults();
       cfg.description = '';
+      notifyDirty(cfg);
       renderDialog();
     });
     var cancelBtn = h('button', 'btn', '取消');
@@ -580,10 +651,7 @@
     }
     ensureModal();
     currentPack = pack;
-    if (!saved[tplId]) {
-      var defName = '「' + pack.short + '」SNH主题';
-      saved[tplId] = { name: defName, description: '', fields: pack.defaults() };
-    }
+    if (!saved[tplId]) saved[tplId] = defaultCfg(pack);
     currentCfg = saved[tplId];
     titleTextEl.textContent = '导出' + pack.short + '主题包';
     chipEl.textContent = pack.ext;
@@ -656,7 +724,12 @@
     });
   }
 
-  SNH.themepack = { open: openDialog, close: closeDialog };
+  SNH.themepack = {
+    open: openDialog,
+    close: closeDialog,
+    getSaved: getSavedConfigs,
+    setSaved: setSavedConfigs
+  };
 
   var btn = document.getElementById('btnExportTheme');
   if (btn) btn.addEventListener('click', openDialog);

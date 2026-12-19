@@ -625,6 +625,45 @@
     autosave();
   }
 
+  /* 删除当前选中的所有图层（锁定图层会跳过并提示） */
+  function deleteSelectedLayers() {
+    var slot = M.slot();
+    if (!slot) return;
+    var ids = (M.state.selectedLayerIds || []).slice();
+    if (!ids.length && M.state.activeLayerId) ids = [M.state.activeLayerId];
+    if (!ids.length) return;
+    var remove = [];
+    var lockedCount = 0;
+    for (var i = 0; i < slot.layers.length; i++) {
+      var L = slot.layers[i];
+      if (ids.indexOf(L.id) < 0) continue;
+      if (L.locked) { lockedCount += 1; continue; }
+      remove.push(L.id);
+    }
+    if (!remove.length) {
+      toast('图层已锁定，请先解锁再删除', 'err');
+      return;
+    }
+    M.beginEdit();
+    slot.layers = slot.layers.filter(function (layer) {
+      return remove.indexOf(layer.id) < 0;
+    });
+    var remain = ids.filter(function (id) { return remove.indexOf(id) < 0; });
+    M.state.selectedLayerIds = remain;
+    if (remain.indexOf(M.state.activeLayerId) < 0) {
+      M.state.activeLayerId = remain.length ? remain[remain.length - 1] : null;
+    }
+    M.endEdit();
+    refreshLayers();
+    refreshProps();
+    refreshThumbs();
+    R.paint();
+    autosave();
+    if (lockedCount > 0) {
+      toast('已删除 ' + remove.length + ' 个图层，跳过 ' + lockedCount + ' 个锁定图层');
+    }
+  }
+
   /* ---------- 属性面板控件 ---------- */
   function block(title, kindText) {
     var root = h('section', 'pblock');
@@ -4041,7 +4080,8 @@
       templateId: M.state.templateId,
       docs: M.state.docs,
       images: images,
-      achievements: M.state.achievements
+      achievements: M.state.achievements,
+      themepack: (SNH.themepack && SNH.themepack.getSaved) ? SNH.themepack.getSaved() : {}
     };
   }
 
@@ -4069,6 +4109,7 @@
       M.state.docs = data.docs || {};
       M.normalizeAllDocs();
       M.state.achievements = M.normalizeAchievements(data.achievements);
+      if (SNH.themepack && SNH.themepack.setSaved) SNH.themepack.setSaved(data.themepack);
       M.state.templateId = data.templateId || 'achievement';
       M.ensureDoc(M.state.templateId);
       M.state.activeSlotId = null;
@@ -6008,10 +6049,9 @@
       if (key === 'g') { setTool('gradient'); return; }
 
       if (key === 'delete' || key === 'backspace') {
-        var L = M.layer();
-        if (L) {
+        if (M.selectedLayers().length || M.layer()) {
           e.preventDefault();
-          deleteLayer(L.id);
+          deleteSelectedLayers();
         }
         return;
       }
@@ -6054,6 +6094,7 @@
   /* ---------- 启动 ---------- */
   function startFresh() {
     projectName = DEFAULT_PROJECT_NAME;
+    if (SNH.themepack && SNH.themepack.setSaved) SNH.themepack.setSaved(null);
     M.state.docs = {};
     M.state.images = {};
     M.state.achievements = M.defaultAchievements();
@@ -6138,6 +6179,9 @@
     },
     endSlotFileEdit: function () {
       M.endEdit();
+      autosave();
+    },
+    projectChanged: function () {
       autosave();
     }
   };
