@@ -9,6 +9,7 @@
   var els = {};
   var drag = null;
   var layerDrag = null;
+  var slotDrag = null;
   var spaceHeld = false;
   var syncers = [];
   var autosaveTimer = 0;
@@ -136,7 +137,9 @@
       var cv = document.createElement('canvas');
       card.appendChild(cv);
       var meta = h('div', 'slot-meta');
-      meta.appendChild(h('b', null, slot.label));
+      var nameEl = h('b', null, slot.label);
+      nameEl.title = '双击重命名';
+      meta.appendChild(nameEl);
       meta.appendChild(h('span', null, slot.file + '.png'));
       card.appendChild(meta);
 
@@ -154,9 +157,76 @@
       card.addEventListener('dblclick', function () {
         renameSlot(slot);
       });
+
+      // 拖动排序：与图层列表一致，拖到目标卡片上半 / 下半决定插入到前 / 后
+      card.draggable = true;
+      card.addEventListener('dragstart', function (e) {
+        slotDrag = { id: slot.id };
+        card.classList.add('dragging');
+        try {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', slot.id);
+        } catch (err) { /* 合成事件可能不带 dataTransfer */ }
+      });
+      card.addEventListener('dragend', function () {
+        card.classList.remove('dragging');
+        clearSlotDropMarks();
+        slotDrag = null;
+      });
+      card.addEventListener('dragover', function (e) {
+        if (!slotDrag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* 忽略 */ }
+        var r = card.getBoundingClientRect();
+        var after = e.clientY - r.top > r.height / 2;
+        clearSlotDropMarks();
+        card.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      card.addEventListener('dragleave', function () {
+        card.classList.remove('drop-before', 'drop-after');
+      });
+      card.addEventListener('drop', function (e) {
+        if (!slotDrag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var after = card.classList.contains('drop-after');
+        reorderSlot(slotDrag.id, slot.id, after);
+        clearSlotDropMarks();
+        slotDrag = null;
+      });
+
       host.appendChild(card);
       R.drawThumb(cv, slot, doc);
     });
+  }
+
+  function clearSlotDropMarks() {
+    var cards = els.slotList.querySelectorAll('.slot');
+    for (var i = 0; i < cards.length; i++) {
+      cards[i].classList.remove('drop-before', 'drop-after');
+    }
+  }
+
+  function reorderSlot(srcId, targetId, after) {
+    var doc = M.doc();
+    if (srcId === targetId) return;
+    var from = -1;
+    var to = -1;
+    for (var i = 0; i < doc.slots.length; i++) {
+      if (doc.slots[i].id === srcId) from = i;
+      if (doc.slots[i].id === targetId) to = i;
+    }
+    if (from < 0 || to < 0 || from === to) return;
+    M.beginEdit();
+    var insert = after ? to + 1 : to;
+    var moved = doc.slots.splice(from, 1)[0];
+    if (from < insert) insert -= 1;
+    doc.slots.splice(insert, 0, moved);
+    M.endEdit();
+    R.invalidate();
+    refreshSlots();
+    autosave();
   }
 
   function refreshThumbs() {

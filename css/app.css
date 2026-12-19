@@ -288,6 +288,9 @@ body {
 }
 
 .slot:hover { background: #1a1f2a; border-color: #2a3242; }
+.slot.dragging { opacity: .4; }
+.slot.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.slot.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 
 .slot.on {
   border-color: rgba(91, 157, 255, .75);
