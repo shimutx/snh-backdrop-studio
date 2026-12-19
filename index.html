@@ -10,19 +10,23 @@
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-badge">SNH</span>
-      <div class="brand-text">
-        <strong>Backdrop Studio</strong>
-        <span>通知背景合成工具</span>
+    <div class="top-left">
+      <div class="brand">
+        <span class="brand-badge">SNH</span>
+        <div class="brand-text">
+          <strong>Backdrop Studio</strong>
+          <span>通知背景合成工具</span>
+        </div>
+        <div class="brand-side">
+          <span class="ver-chip" id="verChip">v1.2.0</span>
+          <button class="brand-about" id="btnAbout" title="关于本工具、版本与更新日志">关于</button>
+        </div>
       </div>
-      <div class="brand-side">
-        <span class="ver-chip" id="verChip">v1.2.0</span>
-        <button class="brand-about" id="btnAbout" title="关于本工具、版本与更新日志">关于</button>
-      </div>
+
+      <nav class="tabs" id="tabs"></nav>
     </div>
 
-    <nav class="tabs" id="tabs"></nav>
+    <div class="project-name" id="projectName" title="双击重命名">未命名工程</div>
 
     <div class="top-actions">
       <button class="btn" id="btnOpenProj" title="打开工程文件">打开工程</button>
@@ -32,8 +36,10 @@
       <button class="btn" id="btnAchConfig" title="配置成就 / 好友 / 启动通知的图标与文字（用于预览通知与添加通知图）">配置成就</button>
       <span class="vsep"></span>
       <button class="btn primary" id="btnExportOne" title="导出当前选中这一张 (Ctrl+E)">导出当前</button>
-      <button class="btn accent" id="btnExportAll" title="导出本组全部图片">导出本组</button>
-      <button class="btn accent" id="btnExportTheme" title="把当前组导出为 SNH 主题包（.sna 成就 / .snf 好友 / .sns 启动）">导出主题包</button>
+      <div class="btn-stack" id="exportStack">
+        <button class="btn accent" id="btnExportAll" title="导出本组全部图片">导出本组</button>
+        <button class="btn accent" id="btnExportTheme" title="把当前组导出为 SNH 主题包（.sna 成就 / .snf 好友 / .sns 启动）">导出主题包</button>
+      </div>
     </div>
   </header>
 

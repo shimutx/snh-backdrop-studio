@@ -22,6 +22,11 @@
     if (window.localStorage.getItem('snh_slot_name_sync') === '0') slotNameSync = false;
   } catch (e) { /* 忽略隐私模式等存储异常 */ }
 
+  var DEFAULT_PROJECT_NAME = '未命名工程';
+  var DEFAULT_DOC_TITLE = document.title;
+  var projectName = DEFAULT_PROJECT_NAME;
+  var projectNameInput = null;
+
   /* ---------- DOM 小工具 ---------- */
   function h(tag, cls, text) {
     var e = document.createElement(tag);
@@ -130,6 +135,9 @@
     if (nt) nt.hidden = !poster;
     var themeBtn = document.getElementById('btnExportTheme');
     if (themeBtn) themeBtn.style.display = poster ? 'none' : '';
+    // 主题海报只保留「导出本组」时恢复普通按钮高度
+    var exportStack = document.getElementById('exportStack');
+    if (exportStack) exportStack.classList.toggle('single', poster);
   }
 
   function refreshSlots() {
@@ -3945,6 +3953,81 @@
   }
 
   /* ---------- 工程 ---------- */
+  function normalizeProjectName(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw).replace(/[\r\n\t]+/g, ' ').trim();
+    if (s.length > 40) s = s.slice(0, 40);
+    return s || DEFAULT_PROJECT_NAME;
+  }
+
+  function isDefaultProjectName(name) {
+    return name === DEFAULT_PROJECT_NAME;
+  }
+
+  function refreshProjectName() {
+    if (els.projectName) {
+      els.projectName.textContent = projectName;
+      els.projectName.title = '双击重命名';
+    }
+    document.title = isDefaultProjectName(projectName)
+      ? DEFAULT_DOC_TITLE
+      : projectName + ' — SNH Backdrop Studio';
+  }
+
+  function setProjectName(raw) {
+    var next = normalizeProjectName(raw);
+    var changed = next !== projectName;
+    projectName = next;
+    refreshProjectName();
+    if (changed) {
+      autosave();
+      toast('工程已重命名为「' + projectName + '」');
+    }
+    return changed;
+  }
+
+  function beginProjectNameEdit() {
+    if (projectNameInput || !els.projectName) return;
+    var host = els.projectName;
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'project-name-input';
+    input.maxLength = 40;
+    input.value = projectName;
+    host.classList.add('editing');
+    host.textContent = '';
+    host.appendChild(input);
+    projectNameInput = input;
+    input.focus();
+    input.select();
+
+    var finished = false;
+    function finish(save) {
+      if (finished) return;
+      finished = true;
+      var val = input.value;
+      projectNameInput = null;
+      host.classList.remove('editing');
+      if (save) {
+        setProjectName(val);
+      } else {
+        refreshProjectName();
+      }
+    }
+    input.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+    input.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    input.addEventListener('dblclick', function (e) { e.stopPropagation(); });
+  }
+
   function collectProject() {
     var images = {};
     Object.keys(M.state.images).forEach(function (id) {
@@ -3954,6 +4037,7 @@
     return {
       app: 'SNH Backdrop Studio',
       version: 1,
+      name: projectName,
       templateId: M.state.templateId,
       docs: M.state.docs,
       images: images,
@@ -3962,19 +4046,14 @@
   }
 
   function saveProject() {
-    var stamp = new Date();
-    var name = 'SNH_Backdrop_' +
-      stamp.getFullYear() +
-      ('0' + (stamp.getMonth() + 1)).slice(-2) +
-      ('0' + stamp.getDate()).slice(-2) + '_' +
-      ('0' + stamp.getHours()).slice(-2) +
-      ('0' + stamp.getMinutes()).slice(-2) + '.json';
+    var name = safeName(projectName) + '.json';
     var blob = new Blob([JSON.stringify(collectProject())], { type: 'application/json' });
     downloadBlob(blob, name);
     toast('工程已保存为 ' + name);
   }
 
   function applyProject(data, quiet) {
+    projectName = normalizeProjectName(data && data.name);
     M.state.images = {};
     var jobs = [];
     var images = data.images || {};
@@ -3999,6 +4078,7 @@
       R.invalidate();
       fitView();
       refreshAll();
+      refreshProjectName();
       if (!quiet) toast('工程已载入');
     });
   }
@@ -4694,6 +4774,7 @@
   /* ---------- 事件绑定 ---------- */
   function cacheDom() {
     els.tabs = document.getElementById('tabs');
+    els.projectName = document.getElementById('projectName');
     els.groupTag = document.getElementById('groupTag');
     els.slotList = document.getElementById('slotList');
     els.layerList = document.getElementById('layerList');
@@ -5578,6 +5659,12 @@
     });
     document.getElementById('btnResetProj').addEventListener('click', resetProject);
     document.getElementById('btnSaveProj').addEventListener('click', saveProject);
+    if (els.projectName) {
+      els.projectName.addEventListener('dblclick', function (e) {
+        e.preventDefault();
+        beginProjectNameEdit();
+      });
+    }
     document.getElementById('btnOpenProj').addEventListener('click', function () {
       els.fileProject.click();
     });
@@ -5966,6 +6053,7 @@
 
   /* ---------- 启动 ---------- */
   function startFresh() {
+    projectName = DEFAULT_PROJECT_NAME;
     M.state.docs = {};
     M.state.images = {};
     M.state.achievements = M.defaultAchievements();
@@ -5978,6 +6066,7 @@
     R.invalidate();
     fitView();
     refreshAll();
+    refreshProjectName();
   }
 
   function init() {
