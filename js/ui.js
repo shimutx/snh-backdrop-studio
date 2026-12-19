@@ -4081,7 +4081,11 @@
       docs: M.state.docs,
       images: images,
       achievements: M.state.achievements,
-      themepack: (SNH.themepack && SNH.themepack.getSaved) ? SNH.themepack.getSaved() : {}
+      themepack: (SNH.themepack && SNH.themepack.getSaved) ? SNH.themepack.getSaved() : {},
+      view: {
+        guides: !!M.state.view.guides,
+        preview: !!M.state.view.preview
+      }
     };
   }
 
@@ -4110,6 +4114,9 @@
       M.normalizeAllDocs();
       M.state.achievements = M.normalizeAchievements(data.achievements);
       if (SNH.themepack && SNH.themepack.setSaved) SNH.themepack.setSaved(data.themepack);
+      var savedView = (data.view && typeof data.view === 'object') ? data.view : {};
+      M.state.view.guides = typeof savedView.guides === 'boolean' ? savedView.guides : true;
+      M.state.view.preview = typeof savedView.preview === 'boolean' ? savedView.preview : false;
       M.state.templateId = data.templateId || 'achievement';
       M.ensureDoc(M.state.templateId);
       M.state.activeSlotId = null;
@@ -5798,11 +5805,13 @@
     els.chkGuides.addEventListener('change', function () {
       M.state.view.guides = els.chkGuides.checked;
       R.paint();
+      autosave();
     });
 
     els.chkPreview.addEventListener('change', function () {
       M.state.view.preview = els.chkPreview.checked;
       R.paint();
+      autosave();
     });
 
     els.chkOverlay.addEventListener('change', function () {
@@ -6095,6 +6104,8 @@
   function startFresh() {
     projectName = DEFAULT_PROJECT_NAME;
     if (SNH.themepack && SNH.themepack.setSaved) SNH.themepack.setSaved(null);
+    M.state.view.guides = true;
+    M.state.view.preview = false;
     M.state.docs = {};
     M.state.images = {};
     M.state.achievements = M.defaultAchievements();
