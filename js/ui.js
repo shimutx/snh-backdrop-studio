@@ -186,7 +186,7 @@
 
   function layerRow(slot, L, index) {
     var selectedIds = M.state.selectedLayerIds || [];
-    var row = h('div', 'layer' + (selectedIds.indexOf(L.id) >= 0 ? ' on' : '') + (L.visible ? '' : ' hidden') + (L.locked ? ' locked' : ''));
+    var row = h('div', 'layer' + (selectedIds.indexOf(L.id) >= 0 ? ' on' : '') + (L.visible ? '' : ' hidden') + (L.locked ? ' locked' : '') + (L.noSync ? ' nosync' : ''));
     var tag = h('span', 'ltype' + (L.type === 'gradient' ? ' g' : L.type === 'solid' ? ' s' : L.type === 'border' ? ' b' : L.type === 'line' ? ' l' : L.type === 'backdrop' ? ' u' : L.type === 'text' ? ' t' : ''), KIND_TAG[L.type]);
     row.appendChild(tag);
     row.appendChild(h('span', 'lname', L.name || KIND[L.type]));
@@ -203,7 +203,7 @@
     });
     row.appendChild(lockBtn);
 
-    var eye = h('button', 'lbtn' + (L.visible ? '' : ' off'), L.visible ? '●' : '○');
+    var eye = h('button', 'lbtn eye' + (L.visible ? '' : ' off'), L.visible ? '●' : '○');
     eye.title = '显示 / 隐藏';
     eye.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -216,6 +216,17 @@
       autosave();
     });
     row.appendChild(eye);
+
+    // 不同步锁：同步到组内时保留本图该图层，且不会复制到其他图（与编辑锁互不影响）
+    var noSyncBtn = h('button', 'lbtn nosync' + (L.noSync ? ' on' : ''), '⊘');
+    noSyncBtn.title = L.noSync
+      ? '已设为不同步：点「同步到组内」时保留本图该图层，且不会复制到其他图；点击取消'
+      : '不同步：点「同步到组内」时保留本图该图层，且不会复制到其他图';
+    noSyncBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleNoSync(L);
+    });
+    row.appendChild(noSyncBtn);
 
     var del = h('button', 'lbtn', '×');
     del.title = '删除图层';
@@ -409,21 +420,31 @@
 
   function batchRenameSlots() {
     var doc = M.doc();
-    var input = window.prompt('批量重命名：输入基础名称（如：剑星）\n将命名为 剑星 (01)、剑星 (02)…', '');
+    var input = window.prompt('批量重命名：输入基础名称（如：剑星，或指定起始序号：剑星 (09)）\n将命名为 剑星 (01)、剑星 (02)… 或 剑星 (09)、剑星 (10)…', '');
     if (input === null) return;
-    var base = String(input || '').replace(/[\\/:*?"<>|]/g, '_').trim();
-    if (!base) return;
+    var raw = String(input || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (!raw) return;
+    // 支持「名称 (09)」形式：以括号内序号作为起始编号，第一个就命名为该名称并继续递增
+    var start = 1;
+    var base = raw;
+    var m = raw.match(/^(.*?)\s*[（(]\s*(\d+)\s*[)）]\s*$/);
+    if (m && m[1].trim()) {
+      base = m[1].trim();
+      start = parseInt(m[2], 10);
+    }
+    function numText(n) {
+      return n < 10 ? '0' + n : String(n);
+    }
     M.beginEdit();
     doc.slots.forEach(function (s, i) {
-      var num = i + 1 < 10 ? '0' + (i + 1) : String(i + 1);
-      var nm = base + ' (' + num + ')';
+      var nm = base + ' (' + numText(start + i) + ')';
       s.label = nm;
       s.file = nm;
     });
     M.endEdit();
     refreshAll();
     autosave();
-    toast('已批量重命名为 ' + base + ' (01)…');
+    toast('已批量重命名为 ' + base + ' (' + numText(start) + ')…');
   }
 
   function focusLayer(id) {
@@ -495,6 +516,18 @@
     R.paint();
     autosave();
     toast(L.locked ? '已锁定图层（画布上不可移动 / 缩放 / 旋转）' : '已解锁图层');
+  }
+
+  function toggleNoSync(L) {
+    if (!L) return;
+    M.beginEdit();
+    L.noSync = !L.noSync;
+    M.endEdit();
+    refreshLayers();
+    refreshProps();
+    R.paint();
+    autosave();
+    toast(L.noSync ? '已设为不同步（同步到组内时保留本图，不会复制出去）' : '已取消不同步');
   }
 
   function deleteLayer(id) {
@@ -1762,8 +1795,27 @@
     });
     lockWrap.appendChild(lockCb);
     lockWrap.appendChild(h('span', null, '锁定'));
+    var noSyncWrap = h('label', 'check');
+    noSyncWrap.title = L.noSync
+      ? '当前已设为不同步：同步到组内时保留本图该图层，且不会复制到其他图；取消勾选恢复同步'
+      : '不同步：同步到组内时保留本图该图层，且不会复制到其他图';
+    var noSyncCb = document.createElement('input');
+    noSyncCb.type = 'checkbox';
+    noSyncCb.checked = !!L.noSync;
+    noSyncCb.addEventListener('change', function () {
+      M.beginEdit();
+      L.noSync = noSyncCb.checked;
+      M.endEdit();
+      refreshLayers();
+      R.paint();
+      autosave();
+      toast(L.noSync ? '已设为不同步（同步到组内时保留本图，不会复制出去）' : '已取消不同步');
+    });
+    noSyncWrap.appendChild(noSyncCb);
+    noSyncWrap.appendChild(h('span', null, '不同步'));
     opBox.appendChild(visWrap);
     opBox.appendChild(lockWrap);
+    opBox.appendChild(noSyncWrap);
     opRow.appendChild(opBox);
     b.body.appendChild(opRow);
 
@@ -4127,20 +4179,41 @@
       toast('本组只有一张，无需同步');
       return;
     }
+    // 设了「不同步」的图层视为本图专属：不复制到其他图，其他图里已设为不同步的图层也不会被清理 / 覆盖
+    var srcUnlocked = slot.layers.filter(function (l) { return !l.noSync; });
+    var kept = 0;
     M.beginEdit();
     doc.slots.forEach(function (s) {
       if (s.id === slot.id) return;
-      s.layers = slot.layers.map(function (l) {
+      var queue = srcUnlocked.map(function (l) {
         var c = JSON.parse(JSON.stringify(l));
         c.id = M.uid('ly');
         return c;
       });
+      var qi = 0;
+      var merged = [];
+      s.layers.forEach(function (l) {
+        if (l.noSync) {
+          merged.push(l);
+          kept++;
+        } else if (qi < queue.length) {
+          merged.push(queue[qi]);
+          qi++;
+        }
+      });
+      while (qi < queue.length) {
+        merged.push(queue[qi]);
+        qi++;
+      }
+      s.layers = merged;
     });
     M.endEdit();
     R.invalidate();
     refreshAll();
     autosave();
-    toast('已同步到本组其他 ' + (doc.slots.length - 1) + ' 张（可 Ctrl+Z 撤销）');
+    toast(kept > 0
+      ? '已同步到其他 ' + (doc.slots.length - 1) + ' 张（保留各自不同步图层 ' + kept + ' 个，可 Ctrl+Z 撤销）'
+      : '已同步到本组其他 ' + (doc.slots.length - 1) + ' 张（可 Ctrl+Z 撤销）');
   }
 
   function clearSlot() {

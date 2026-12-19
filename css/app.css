@@ -405,6 +405,8 @@ body {
   flex: 0 0 auto;
 }
 
+.layer .lbtn + .lbtn { margin-left: -4px; }
+.layer .lbtn.eye { font-size: 22px; }
 .layer .lbtn:hover { background: #2a3140; color: var(--txt); }
 .layer .lbtn.off { opacity: .35; }
 
@@ -439,6 +441,12 @@ body {
 .layer .lbtn.lock.on { color: #ffb020; }
 .layer .lbtn.lock.on:hover { color: #ffd27a; background: #2c2618; }
 .layer.locked .lname { color: #bfb08f; }
+
+/* 不同步锁：同步到组内时保留本图该图层，且不会复制出去 */
+.layer .lbtn.nosync { font-size: 15px; }
+.layer .lbtn.nosync.on { color: #6fc7ff; }
+.layer .lbtn.nosync.on:hover { color: #a8dcff; background: #182733; }
+.layer.nosync .lname { color: #a9cbe6; }
 
 .layer.hidden .lname { color: var(--mute); text-decoration: line-through; }
 
