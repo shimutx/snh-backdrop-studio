@@ -3,7 +3,7 @@
 **SteamNotifierHooray 通知背景合成工具**：一个纯前端、无需安装的网页工具，用来制作 SteamNotifierHooray 的成就通知、好友通知、启动通知背景图，以及 1920×1080 的主题海报（封面）。
 
 - 在线使用：https://shimutx.github.io/snh-backdrop-studio/
-- 当前版本：**v1.1.0**
+- 当前版本：**v1.2.0**
 - 推荐浏览器：**Chrome / Edge** 最新版
 
 ## 功能特性

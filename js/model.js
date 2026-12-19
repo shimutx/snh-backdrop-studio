@@ -281,20 +281,29 @@
   };
 
   /* ---------- 版本与更新日志 ---------- */
-  M.VERSION = '1.1.0';
+  M.VERSION = '1.2.0';
   M.BILIBILI = 'https://space.bilibili.com/6683028';
   M.CHANGELOG = [
     {
-      v: '1.1.0',
+      v: '1.2.0',
       date: '2026-12-19',
+      items: [
+        '组内图片支持拖动排序与批量重命名（可指定起始序号），右侧可编辑名称 / 导出文件名并支持「同步名称」',
+        '新增独立「不同步」锁：同步到组内时保留各图专属图层，当前图设为不同步的图层不会复制出去',
+        '画布操作移至右侧并改为每张组内图片独立设置尺寸 / 底色，支持恢复模板默认尺寸与 HEX 直接输入；小于画布的图片默认原始居中',
+        '同步到组内会同步画布尺寸与底色，存在非默认尺寸时列出对应图片名称并确认；优化图层行按钮顺序、间距与图标对齐'
+      ]
+    },
+    {
+      v: '1.1.0',
+      date: '2026-12-18',
       items: [
         '线条新增「左实右隐」「右实左隐」「渐隐虚线」三种样式',
         '支持方向键微调选中图层，吸管取色点也可用方向键微调',
         '主题海报通知图新增边缘线选项',
         '新增配置成就：粘贴成就 JSON，配置成就 / 好友 / 启动通知的图标与文案',
         '新增导出主题包：支持成就 / 好友 / 启动三套主题，可自定义 template.json 并随游戏切换',
-        '组内图片支持批量重命名（可指定起始序号）与双击改名，背景文件名可修改并同步到组',
-        '新增图层「不同步」锁：同步到组内时保留本图该图层，且不会复制到其他图',
+        '组内图片支持批量重命名，背景文件名可修改并同步到组',
         '校准参考线与边框贴合，优化导出背景的防漏光处理，画布预览文字位置与实机一致'
       ]
     },
@@ -312,6 +321,50 @@
     }
   ];
 
+  M.DEFAULT_BG = '#0a0b0f';
+
+  /* 兼容旧工程：旧版画布尺寸 / 底色在 doc 上共享，迁移为每张组内图片各自保存 */
+  M.normalizeDoc = function (doc) {
+    if (!doc) return doc;
+    var tpl = M.templateById(doc.tplId);
+    if (typeof doc.w !== 'number' || !doc.w) doc.w = tpl.w;
+    if (typeof doc.h !== 'number' || !doc.h) doc.h = tpl.h;
+    if (!doc.bg) doc.bg = M.DEFAULT_BG;
+    (doc.slots || []).forEach(function (s) {
+      if (typeof s.w !== 'number' || !s.w) s.w = doc.w;
+      if (typeof s.h !== 'number' || !s.h) s.h = doc.h;
+      if (!s.bg) s.bg = doc.bg;
+    });
+    return doc;
+  };
+
+  M.normalizeAllDocs = function () {
+    Object.keys(M.state.docs || {}).forEach(function (id) {
+      M.normalizeDoc(M.state.docs[id]);
+    });
+  };
+
+  /* 某张组内图片对应的画布参数（w / h / bg）；基于 doc 继承其余字段，不复制 slots / overlay 引用 */
+  M.canvasDoc = function (slot, doc) {
+    doc = doc || M.doc();
+    if (!doc) return doc;
+    if (!slot) slot = M.slot();
+    if (!slot) return doc;
+    var w = Number(slot.w) || doc.w;
+    var h = Number(slot.h) || doc.h;
+    var bg = slot.bg || doc.bg;
+    if (w === doc.w && h === doc.h && bg === doc.bg) return doc;
+    var out = Object.create(doc);
+    out.w = w;
+    out.h = h;
+    out.bg = bg;
+    return out;
+  };
+
+  M.activeCanvas = function () {
+    return M.canvasDoc(M.slot(), M.doc());
+  };
+
   M.ensureDoc = function (tplId) {
     if (!M.state.docs[tplId]) M.state.docs[tplId] = M.createDoc(tplId);
     return M.state.docs[tplId];
@@ -323,9 +376,12 @@
       tplId: tpl.id,
       w: tpl.w,
       h: tpl.h,
-      bg: '#0a0b0f',
+      bg: M.DEFAULT_BG,
       slots: tpl.slots.map(function (s) {
-        return { id: M.uid('sl'), key: s.key, label: s.label, file: s.file, layers: [] };
+        return {
+          id: M.uid('sl'), key: s.key, label: s.label, file: s.file,
+          w: tpl.w, h: tpl.h, bg: M.DEFAULT_BG, layers: []
+        };
       }),
       overlay: { srcId: null, alpha: 0.45, visible: false }
     };
@@ -368,8 +424,10 @@
 
   /* ---------- 图层工厂 ---------- */
   M.makeImageLayer = function (rec, docOverride) {
-    var doc = docOverride || M.doc();
-    var k = Math.max(doc.w / rec.w, doc.h / rec.h);
+    var doc = docOverride || M.activeCanvas();
+    // 图片原本就小于等于画布时保持原始像素并居中；否则按「填充」铺满画布
+    var fitsOriginal = rec.w <= doc.w && rec.h <= doc.h;
+    var k = fitsOriginal ? 1 : Math.max(doc.w / rec.w, doc.h / rec.h);
     return {
       id: M.uid('ly'),
       type: 'image',
@@ -694,7 +752,8 @@
     L.x = row.x + len / 2;
     var bottom = row.y + row.h;
     var next = g.rows[idx + 1];
-    L.y = Math.min(doc.h - 4, next ? (bottom + next.y) / 2 : bottom + 8);
+    var ch = (doc && Number(doc.h)) || 318;
+    L.y = Math.min(ch - 4, next ? (bottom + next.y) / 2 : bottom + 8);
     return L;
   };
 

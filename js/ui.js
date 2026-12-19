@@ -17,6 +17,10 @@
   var LS_KEY = 'snh_backdrop_studio_v2';
   var wheelEditTimer = 0;
   var aspectLock = true;   // 缩放锁：开启时拖动缩放手柄与输入 W/H 都保持等比
+  var slotNameSync = true; // 组内图片：名称与导出文件名是否联动
+  try {
+    if (window.localStorage.getItem('snh_slot_name_sync') === '0') slotNameSync = false;
+  } catch (e) { /* 忽略隐私模式等存储异常 */ }
 
   /* ---------- DOM 小工具 ---------- */
   function h(tag, cls, text) {
@@ -137,9 +141,7 @@
       var cv = document.createElement('canvas');
       card.appendChild(cv);
       var meta = h('div', 'slot-meta');
-      var nameEl = h('b', null, slot.label);
-      nameEl.title = '双击重命名';
-      meta.appendChild(nameEl);
+      meta.appendChild(h('b', null, slot.label));
       meta.appendChild(h('span', null, slot.file + '.png'));
       card.appendChild(meta);
 
@@ -153,9 +155,6 @@
 
       card.addEventListener('click', function () {
         selectSlot(slot.id);
-      });
-      card.addEventListener('dblclick', function () {
-        renameSlot(slot);
       });
 
       // 拖动排序：与图层列表一致，拖到目标卡片上半 / 下半决定插入到前 / 后
@@ -393,10 +392,6 @@
 
   function refreshDocFields() {
     var doc = M.doc();
-    els.docW.value = doc.w;
-    els.docH.value = doc.h;
-    setColorField(els.docBg, doc.bg);
-    els.docBgText.value = doc.bg;
     els.chkGuides.checked = !!M.state.view.guides;
     els.chkPreview.checked = !!M.state.view.preview;
     var ov = doc.overlay || {};
@@ -417,7 +412,8 @@
     refreshSlots();
     refreshLayers();
     refreshProps();
-    R.paint();
+    if (M.state.view.fit) fitView();
+    else R.paint();
   }
 
   /* ---------- 组内图片增删改 ---------- */
@@ -431,6 +427,7 @@
 
   function addSlot() {
     var doc = M.doc();
+    var tpl = M.templateById(doc.tplId);
     var used = {};
     doc.slots.forEach(function (s) { used[s.label] = 1; });
     var n = 1;
@@ -441,6 +438,9 @@
       key: 'extra_' + n,
       label: '新图片 ' + n,
       file: groupPrefix() + '_新' + n,
+      w: tpl.w,
+      h: tpl.h,
+      bg: M.DEFAULT_BG,
       layers: []
     };
     doc.slots.push(slot);
@@ -449,7 +449,7 @@
     focusLayer(null);
     refreshAll();
     autosave();
-    toast('已新增一张，双击名称可改名');
+    toast('已新增一张，可在右侧修改名称');
   }
 
   function removeSlot(id) {
@@ -474,19 +474,6 @@
     refreshAll();
     autosave();
     toast('已删除该图（可 Ctrl+Z 撤销）');
-  }
-
-  function renameSlot(slot) {
-    var name = window.prompt('名称（同时用作导出文件名）', slot.label);
-    if (name === null) return;
-    name = name.trim();
-    if (!name) return;
-    M.beginEdit();
-    slot.label = name;
-    slot.file = name.replace(/[\\/:*?"<>|]/g, '_');
-    M.endEdit();
-    refreshAll();
-    autosave();
   }
 
   function batchRenameSlots() {
@@ -1317,9 +1304,9 @@
   }
 
   function startEyedropper(onPick) {
-    var doc = M.doc();
-    if (!doc) return;
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
+    if (!doc) return;
     var snap = slot ? R.compose(slot, doc, true) : null;
     if (!snap) {
       snap = document.createElement('canvas');
@@ -1715,7 +1702,7 @@
       host.scrollTop = keepScroll ? prevScroll : 0;
     }
 
-    var doc = M.doc();
+    var doc = M.canvasDoc(M.slot(), M.doc());
     var L = M.layer();
 
     var selected = M.selectedLayers();
@@ -1779,13 +1766,145 @@
     }
 
     if (!L) {
+      var curSlot = M.slot();
+      if (curSlot) {
+        var sBlock = block(curSlot.label || '组内图片', '组内图片');
+        var sNameIn = document.createElement('input');
+        sNameIn.type = 'text';
+        sNameIn.className = 'text';
+        sNameIn.id = 'slotNameInput';
+        sNameIn.value = curSlot.label || '';
+        sNameIn.placeholder = '名称';
+        var sFileIn = document.createElement('input');
+        sFileIn.type = 'text';
+        sFileIn.className = 'text mono';
+        sFileIn.id = 'slotFileInput';
+        sFileIn.value = curSlot.file || '';
+        sFileIn.placeholder = '导出文件名';
+        var syncCb = document.createElement('input');
+        syncCb.type = 'checkbox';
+        syncCb.id = 'chkSlotSyncName';
+        syncCb.checked = slotNameSync;
+        var syncWrap = h('label', 'check');
+        syncWrap.title = '勾选后，修改「名称」或「导出文件名」时会自动同步到另一个';
+        syncWrap.appendChild(syncCb);
+        syncWrap.appendChild(h('span', null, '同步名称'));
+
+        var sDirty = false;
+        function beginSlotFieldEdit() {
+          if (!sDirty) {
+            M.beginEdit();
+            sDirty = true;
+          }
+        }
+        function cleanSlotFile(v) {
+          var s = String(v || '').trim();
+          if (/\.png$/i.test(s)) s = s.replace(/\.png$/i, '');
+          return s.replace(/[\\/:*?"<>|]/g, '_');
+        }
+        function paintSlotCard() {
+          var docNow = M.doc();
+          var idx = docNow.slots.indexOf(curSlot);
+          var cards = els.slotList ? els.slotList.querySelectorAll('.slot') : [];
+          if (idx >= 0 && cards[idx]) {
+            var nb = cards[idx].querySelector('.slot-meta b');
+            var ns = cards[idx].querySelector('.slot-meta span');
+            if (nb) nb.textContent = curSlot.label;
+            if (ns) ns.textContent = curSlot.file + '.png';
+          }
+          sBlock.title.textContent = curSlot.label || '组内图片';
+        }
+
+        sNameIn.addEventListener('input', function () {
+          beginSlotFieldEdit();
+          curSlot.label = sNameIn.value;
+          if (slotNameSync) {
+            curSlot.file = cleanSlotFile(sNameIn.value);
+            sFileIn.value = curSlot.file;
+          }
+          paintSlotCard();
+        });
+        sNameIn.addEventListener('change', function () {
+          beginSlotFieldEdit();
+          var nm = sNameIn.value.trim();
+          if (!nm) nm = sDirty && curSlot.label ? curSlot.label.trim() : '未命名';
+          if (!nm) nm = '未命名';
+          curSlot.label = nm;
+          sNameIn.value = nm;
+          if (slotNameSync) {
+            var nf = cleanSlotFile(nm) || 'image';
+            curSlot.file = nf;
+            sFileIn.value = nf;
+          }
+          paintSlotCard();
+          sDirty = false;
+          commit();
+        });
+
+        sFileIn.addEventListener('input', function () {
+          beginSlotFieldEdit();
+          if (slotNameSync) {
+            curSlot.label = sFileIn.value;
+            sNameIn.value = sFileIn.value;
+          }
+          curSlot.file = cleanSlotFile(sFileIn.value);
+          paintSlotCard();
+        });
+        sFileIn.addEventListener('change', function () {
+          beginSlotFieldEdit();
+          var v = cleanSlotFile(sFileIn.value);
+          if (!v) v = cleanSlotFile(curSlot.label) || 'image';
+          curSlot.file = v;
+          sFileIn.value = v;
+          if (slotNameSync) {
+            curSlot.label = v;
+            sNameIn.value = v;
+          }
+          paintSlotCard();
+          sDirty = false;
+          commit();
+        });
+
+        syncCb.addEventListener('change', function () {
+          slotNameSync = syncCb.checked;
+          try { window.localStorage.setItem('snh_slot_name_sync', slotNameSync ? '1' : '0'); } catch (e) { /* 忽略 */ }
+          if (slotNameSync) {
+            var sf = cleanSlotFile(curSlot.label) || 'image';
+            if (curSlot.file !== sf) {
+              M.beginEdit();
+              curSlot.file = sf;
+              M.endEdit();
+              sFileIn.value = sf;
+              paintSlotCard();
+              autosave();
+            }
+          }
+          toast(slotNameSync ? '已开启同步名称' : '已关闭同步名称');
+        });
+
+        sBlock.body.appendChild(labelRow('名称', sNameIn));
+        var sFileBox = h('div', 'inline');
+        sFileBox.appendChild(sFileIn);
+        sFileBox.appendChild(h('span', 'dim', '.png'));
+        sBlock.body.appendChild(labelRow('导出文件名', sFileBox));
+        sBlock.body.appendChild(labelRow('', [syncWrap]));
+        host.appendChild(sBlock.root);
+      }
       var b0 = block('画布', null);
       var isPoster = doc.tplId === 'poster';
       b0.body.appendChild(hint(isPoster
         ? '点上方「图片」导入底图，或点「通知图」把做好的成就 / 好友 / 启动通知图加入画布排版。\n拖动、缩放、旋转与通知模板一致；滚轮缩放视图，空白处拖动平移。'
         : '在画布中点击图片即可选中；按下 G 切到渐变工具后，在画布上拖拽可直接拉出渐变。\n滚轮缩放视图，中键拖拽平移。'));
+      var resetSizeBtn = h('button', 'mini', '↺');
+      resetSizeBtn.type = 'button';
+      resetSizeBtn.id = 'btnSlotReset';
+      resetSizeBtn.title = '恢复模板默认尺寸';
+      resetSizeBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        resetSlotSize();
+      });
       b0.body.appendChild(labelRow('尺寸', [
-        makeDocNum('w'), h('span', 'dim', '×'), makeDocNum('h')
+        makeDocNum('w'), h('span', 'dim', '×'), makeDocNum('h'), resetSizeBtn
       ]));
       b0.body.appendChild(labelRow('底色', makeBgColor()));
       if (!isPoster) b0.body.appendChild(hint((M.GUIDES[doc.tplId] || {}).note || ''));
@@ -1903,49 +2022,115 @@
   }
 
   function makeDocNum(which) {
-    var doc = M.doc();
+    var slot = M.slot();
+    var canvas = M.canvasDoc(slot, M.doc());
     var input = document.createElement('input');
     input.type = 'number';
     input.className = 'num';
     input.min = 16;
     input.max = 4096;
-    input.value = doc[which];
+    input.id = which === 'w' ? 'slotWInput' : 'slotHInput';
+    input.value = canvas[which];
     input.addEventListener('change', function () {
       var v = parseInt(input.value, 10);
-      if (isNaN(v)) return;
-      setDocSize(which === 'w' ? v : doc.w, which === 'h' ? v : doc.h);
+      if (isNaN(v)) {
+        var cur = M.canvasDoc(M.slot(), M.doc());
+        input.value = cur[which];
+        return;
+      }
+      var now = M.canvasDoc(M.slot(), M.doc());
+      setSlotSize(which === 'w' ? v : now.w, which === 'h' ? v : now.h);
     });
     return input;
   }
 
   function makeBgColor() {
-    var field = makeColorField(M.doc().bg, {
+    var slot = M.slot();
+    var canvas = M.canvasDoc(slot, M.doc());
+    var wrap = h('div', 'inline');
+    var textInput = document.createElement('input');
+    textInput.type = 'text';
+    textInput.className = 'text mono';
+    textInput.id = 'slotBgTextInput';
+    textInput.spellcheck = false;
+    textInput.value = canvas.bg;
+    var field = makeColorField(canvas.bg, {
       onLive: function (hex) {
-        var doc = M.doc();
-        doc.bg = hex;
+        var s = M.slot();
+        if (!s) return;
+        s.bg = hex;
         setColorField(field, hex);
-        setColorField(els.docBg, hex);
-        els.docBgText.value = hex;
+        textInput.value = hex;
         R.invalidate();
         R.paint();
       },
-      onCommit: function () { autosave(); }
+      onCommit: function () { autosave(); refreshThumbs(); }
     });
-    return field;
+    field.id = 'slotBgField';
+    textInput.addEventListener('change', function () {
+      var s = M.slot();
+      if (!s) return;
+      var v = parseHex6(textInput.value);
+      if (!v) {
+        textInput.value = M.canvasDoc(s, M.doc()).bg;
+        return;
+      }
+      var curBg = s.bg || M.doc().bg;
+      if (v === curBg) {
+        textInput.value = v;
+        return;
+      }
+      M.beginEdit();
+      s.bg = v;
+      M.endEdit();
+      setColorField(field, v);
+      textInput.value = v;
+      R.invalidate();
+      refreshThumbs();
+      R.paint();
+      autosave();
+    });
+    wrap.appendChild(field);
+    wrap.appendChild(textInput);
+    return wrap;
   }
 
-  function setDocSize(w, h) {
+  function setSlotSize(w, h) {
+    var slot = M.slot();
+    if (!slot) return;
     var doc = M.doc();
     w = clamp(Math.round(w), 16, 4096);
     h = clamp(Math.round(h), 16, 4096);
-    if (w === doc.w && h === doc.h) return;
+    var curW = Number(slot.w) || doc.w;
+    var curH = Number(slot.h) || doc.h;
+    if (w === curW && h === curH) return;
     M.beginEdit();
-    doc.w = w;
-    doc.h = h;
+    slot.w = w;
+    slot.h = h;
     M.endEdit();
     R.invalidate();
     refreshAll();
+    if (M.state.view.fit) fitView();
     autosave();
+  }
+
+  function resetSlotSize() {
+    var slot = M.slot();
+    if (!slot) return;
+    var doc = M.doc();
+    var tpl = M.templateById(doc.tplId);
+    var curW = Number(slot.w) || doc.w;
+    var curH = Number(slot.h) || doc.h;
+    if (curW === tpl.w && curH === tpl.h) return;
+    M.beginEdit();
+    slot.w = tpl.w;
+    slot.h = tpl.h;
+    M.endEdit();
+    R.invalidate();
+    refreshAll();
+    if (M.state.view.fit) fitView();
+    autosave();
+    toast('已恢复模板默认尺寸');
   }
 
   /* 按 L.notice 里的最新文案（及原通知的最新画面）重新生成通知图，保留图层变换 */
@@ -2876,7 +3061,7 @@
 
   /* ---------- 视图缩放 ---------- */
   function fitView() {
-    var doc = M.doc();
+    var doc = M.activeCanvas();
     var stage = els.stage;
     var availW = Math.max(120, stage.clientWidth - 110);
     var availH = Math.max(90, stage.clientHeight - 150);
@@ -2948,8 +3133,8 @@
     if (e.button !== 0) return;
 
     var p = toDoc(e);
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     var scale = M.state.view.scale;
 
     if (M.state.tool === 'gradient' && !e.altKey) {
@@ -3114,7 +3299,7 @@
       return { dx: dx, dy: dy };
     }
     var tol = 7 / (M.state.view.scale || 1);
-    var tg = snapTargets(M.doc(), drag.members);
+    var tg = snapTargets(M.activeCanvas(), drag.members);
     var vHit = null;
     var hHit = null;
     var i;
@@ -3148,7 +3333,7 @@
 
   /* 多选整体缩放时的贴边吸附：让正在拖动的外框边对齐参考线 */
   function snapGroupScale(drag, newW, newH, proportional, md) {
-    var tg = snapTargets(M.doc(), drag.members);
+    var tg = snapTargets(M.activeCanvas(), drag.members);
     var tol = 7 / (M.state.view.scale || 1);
     var bestX = null;
     var bestY = null;
@@ -3427,7 +3612,7 @@
       }
       L.x = drag.x0 + dx;
       L.y = drag.y0 + dy;
-      applySnap(L, M.doc(), lockY ? 'x' : lockX ? 'y' : 'both');
+      applySnap(L, M.activeCanvas(), lockY ? 'x' : lockX ? 'y' : 'both');
     } else if (drag.kind === 'scale') {
       var cos = Math.cos(drag.rot);
       var sin = Math.sin(drag.rot);
@@ -3463,7 +3648,7 @@
       // 缩放时的贴边吸附：让正在拖动的那条边对齐参考线（仅未旋转图层）
       M.state.snap = null;
       if (!drag.rot) {
-        var docS = M.doc();
+        var docS = M.activeCanvas();
         var tgS = snapTargets(docS, L);
         var tolS = 7 / (M.state.view.scale || 1);
         var bestS = null;
@@ -3506,7 +3691,7 @@
       }
     } else if (drag.kind === 'lineResize') {
       var pxL = p.x;
-      var tgL = snapTargets(M.doc(), L);
+      var tgL = snapTargets(M.activeCanvas(), L);
       var tolL = 7 / (M.state.view.scale || 1);
       var bestL = null;
       for (var sl = 0; sl < tgL.v.length; sl++) {
@@ -3642,7 +3827,7 @@
     if (kind === 'gradNew') {
       var L = drag.L;
       if (Math.hypot(L.x2 - L.x1, L.y2 - L.y1) < 8) {
-        var cfg = M.defaultGradientConfig(M.doc());
+        var cfg = M.defaultGradientConfig(M.activeCanvas());
         L.x1 = cfg.x1;
         L.y1 = cfg.y1;
         L.x2 = cfg.x2;
@@ -3683,7 +3868,7 @@
         return M.addImageFromFile(file);
       }).then(function (rec) {
         var target = distribute ? slots[idx] : M.slot();
-        var layer = M.makeImageLayer(rec, doc);
+        var layer = M.makeImageLayer(rec, M.canvasDoc(target, doc));
         target.layers.push(layer);
         lastLayer = layer.id;
         lastSlotId = target.id;
@@ -3803,6 +3988,7 @@
     });
     return Promise.all(jobs).then(function () {
       M.state.docs = data.docs || {};
+      M.normalizeAllDocs();
       M.state.achievements = M.normalizeAchievements(data.achievements);
       M.state.templateId = data.templateId || 'achievement';
       M.ensureDoc(M.state.templateId);
@@ -4030,8 +4216,8 @@
 
   /* ---------- 图层增删 ---------- */
   function addGradientLayer() {
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     M.beginEdit();
     var cfg = M.defaultGradientConfig(doc);
     cfg.name = M.nextLayerName(slot, '渐变');
@@ -4062,8 +4248,8 @@
   }
 
   function addBorderLayer() {
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     M.beginEdit();
     var b = M.makeBorderLayer(doc, slot && slot.key);
     b.name = M.nextLayerName(slot, '边框');
@@ -4080,8 +4266,8 @@
   }
 
   function addLineLayer() {
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     M.beginEdit();
     var l = M.makeLineLayer(doc);
     l.name = M.nextLayerName(slot, '线条');
@@ -4098,8 +4284,8 @@
   }
 
   function addTextLayer() {
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     if (!slot) return;
     M.beginEdit();
     var t = M.makeTextLayer(doc);
@@ -4118,8 +4304,8 @@
   }
 
   function addBackdropLayer() {
-    var doc = M.doc();
     var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
     M.beginEdit();
     var bd = M.makeBackdropLayer(doc);
     bd.name = M.nextLayerName(slot, '衬底');
@@ -4172,8 +4358,8 @@
       return;
     }
     var slot = M.slot();
-    var doc = M.doc();
     if (!slot) return;
+    var doc = M.canvasDoc(slot, M.doc());
     var data = JSON.parse(JSON.stringify(layerClip));
     if (data.type === 'image' && !M.imgOf(data.srcId)) {
       toast('这张图片的数据已丢失，请重新导入', 'err');
@@ -4250,12 +4436,36 @@
       toast('本组只有一张，无需同步');
       return;
     }
+    var tpl = M.templateById(doc.tplId);
+    var srcW = Number(slot.w) || doc.w;
+    var srcH = Number(slot.h) || doc.h;
+    var srcBg = slot.bg || doc.bg;
+    var nonDefaultSlots = doc.slots.filter(function (s) {
+      var sw = Number(s.w) || doc.w;
+      var sh = Number(s.h) || doc.h;
+      return sw !== tpl.w || sh !== tpl.h;
+    });
+    if (nonDefaultSlots.length) {
+      var nonDefaultNames = nonDefaultSlots.map(function (s) {
+        var sw = Number(s.w) || doc.w;
+        var sh = Number(s.h) || doc.h;
+        return (s.label || '未命名') + '（' + sw + ' × ' + sh + '）';
+      }).join('、');
+      var okSync = window.confirm(
+        '以下图片的画布尺寸不是模板默认尺寸（' + tpl.w + ' × ' + tpl.h + '）：\n' + nonDefaultNames + '\n' +
+        '继续同步会把当前图片的画布尺寸（' + srcW + ' × ' + srcH + '）与底色同步到本组其他图片，确定继续？'
+      );
+      if (!okSync) return;
+    }
     // 设了「不同步」的图层视为本图专属：不复制到其他图，其他图里已设为不同步的图层也不会被清理 / 覆盖
     var srcUnlocked = slot.layers.filter(function (l) { return !l.noSync; });
     var kept = 0;
     M.beginEdit();
     doc.slots.forEach(function (s) {
       if (s.id === slot.id) return;
+      s.w = srcW;
+      s.h = srcH;
+      s.bg = srcBg;
       var queue = srcUnlocked.map(function (l) {
         var c = JSON.parse(JSON.stringify(l));
         c.id = M.uid('ly');
@@ -4283,8 +4493,8 @@
     refreshAll();
     autosave();
     toast(kept > 0
-      ? '已同步到其他 ' + (doc.slots.length - 1) + ' 张（保留各自不同步图层 ' + kept + ' 个，可 Ctrl+Z 撤销）'
-      : '已同步到本组其他 ' + (doc.slots.length - 1) + ' 张（可 Ctrl+Z 撤销）');
+      ? '已同步到其他 ' + (doc.slots.length - 1) + ' 张（画布尺寸与底色已同步，保留各自不同步图层 ' + kept + ' 个，可 Ctrl+Z 撤销）'
+      : '已同步到本组其他 ' + (doc.slots.length - 1) + ' 张（画布尺寸与底色已同步，可 Ctrl+Z 撤销）');
   }
 
   function clearSlot() {
@@ -4415,7 +4625,7 @@
       if (M.doc() !== posterDoc) return;   // 期间切换了模板就放弃
       var slot = M.slot();
       if (!slot) return;
-      var doc = posterDoc;
+      var doc = M.canvasDoc(slot, posterDoc);
       var visual = [];
       M.beginEdit();
       if (stack && items.length > 1) {
@@ -4491,10 +4701,6 @@
     els.view = document.getElementById('view');
     els.stage = document.getElementById('stage');
     els.zoomLabel = document.getElementById('zoomLabel');
-    els.docW = document.getElementById('docW');
-    els.docH = document.getElementById('docH');
-    els.docBg = document.getElementById('docBg');
-    els.docBgText = document.getElementById('docBgText');
     els.chkGuides = document.getElementById('chkGuides');
     els.chkPreview = document.getElementById('chkPreview');
     els.chkOverlay = document.getElementById('chkOverlay');
@@ -5123,7 +5329,7 @@
       toast('这张图片的数据已丢失，请重新导入');
       return;
     }
-    var doc = M.doc();
+    var doc = M.activeCanvas();
     var bb = R.layerBBox(L);
     if (bb && bb.x <= 0.5 && bb.y <= 0.5 && bb.x + bb.w >= doc.w - 0.5 && bb.y + bb.h >= doc.h - 0.5) {
       toast('图片已经铺满画布，无需扩图');
@@ -5218,7 +5424,7 @@
       closeOutpaint();
       return;
     }
-    var doc = M.doc();
+    var doc = M.activeCanvas();
     var cv = R.outpaint(L, rec, doc, { mode: opState.mode, blur: opState.blur, grain: opState.grain });
     opState.result = cv;
 
@@ -5242,7 +5448,7 @@
       closeOutpaint();
       return;
     }
-    var doc = M.doc();
+    var doc = M.activeCanvas();
     var url = cv.toDataURL('image/png');
     M.addImageFromSrc(url, (rec.name || '图片') + ' · 扩图').then(function (nrec) {
       M.beginEdit();
@@ -5427,44 +5633,6 @@
       if (e.target === this) closeNoticePicker();
     });
 
-    document.getElementById('btnDocReset').addEventListener('click', function () {
-      var tpl = M.templateById(M.state.templateId);
-      setDocSize(tpl.w, tpl.h);
-    });
-
-    els.docW.addEventListener('change', function () {
-      setDocSize(parseInt(els.docW.value, 10) || M.doc().w, M.doc().h);
-    });
-    els.docH.addEventListener('change', function () {
-      setDocSize(M.doc().w, parseInt(els.docH.value, 10) || M.doc().h);
-    });
-
-    bindColorField(els.docBg, M.doc() ? M.doc().bg : '#0a0b0f', {
-      onLive: function (hex) {
-        var doc = M.doc();
-        doc.bg = hex;
-        setColorField(els.docBg, hex);
-        els.docBgText.value = hex;
-        R.invalidate();
-        R.paint();
-      },
-      onCommit: function () { autosave(); }
-    });
-
-    els.docBgText.addEventListener('change', function () {
-      var v = parseHex6(els.docBgText.value);
-      if (!v) {
-        els.docBgText.value = M.doc().bg;
-        return;
-      }
-      var doc = M.doc();
-      doc.bg = v;
-      setColorField(els.docBg, v);
-      els.docBgText.value = v;
-      R.invalidate();
-      R.paint();
-      autosave();
-    });
   }
 
   function setTool(t) {
@@ -5867,9 +6035,12 @@
           s.file = base;
           var cards = els.slotList ? els.slotList.querySelectorAll('.slot') : [];
           if (cards[i]) {
-            var sp = cards[i].querySelector('.slot-meta span');
+            var metaEl = cards[i].querySelector('.slot-meta');
+            var sp = metaEl ? metaEl.querySelector('span') : null;
             if (sp) sp.textContent = base + '.png';
           }
+          var sfInput = document.getElementById('slotFileInput');
+          if (sfInput && M.state.activeSlotId === slotId) sfInput.value = base;
           autosave();
         }
         return true;

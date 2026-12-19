@@ -1546,12 +1546,13 @@
 
   R.compose = function (slot, doc, fresh) {
     doc = doc || M.doc();
-    if (!slot) return makeCanvas(doc.w, doc.h);
-    if (fresh) return build(slot, doc);
-    var key = slotKey(slot, doc);
+    var cd = slot ? M.canvasDoc(slot, doc) : doc;
+    if (!slot) return makeCanvas(cd.w, cd.h);
+    if (fresh) return build(slot, cd);
+    var key = slotKey(slot, cd);
     var ent = cacheMap.get(slot.id);
     if (ent && ent.key === key) return ent.canvas;
-    var cv = build(slot, doc);
+    var cv = build(slot, cd);
     cacheMap.set(slot.id, { key: key, canvas: cv });
     if (cacheMap.size > 8) cacheMap.delete(cacheMap.keys().next().value);
     return cv;
@@ -1562,8 +1563,9 @@
   // 导出背景专用：贴合图标的边框自动向内多画 2px 藏在图标下方，覆盖 100%~200% 系统缩放的取整偏移、避免漏光
   R.composeExport = function (slot, doc) {
     doc = doc || M.doc();
-    if (!slot) return makeCanvas(doc.w, doc.h);
-    return build(slot, doc, { borderInset: R.EXPORT_BORDER_INSET });
+    var cd = slot ? M.canvasDoc(slot, doc) : doc;
+    if (!slot) return makeCanvas(cd.w, cd.h);
+    return build(slot, cd, { borderInset: R.EXPORT_BORDER_INSET });
   };
 
   R.invalidate = function () {
@@ -1572,13 +1574,15 @@
 
   /* ---------- 缩略图 ---------- */
   R.drawThumb = function (canvas, slot, doc, withPreview, withEdge) {
-    var src = withPreview ? R.buildNotice(doc, slot, null) : R.compose(slot, doc);
+    doc = doc || M.doc();
+    var cd = slot ? M.canvasDoc(slot, doc) : doc;
+    var src = withPreview ? R.buildNotice(cd, slot, null) : R.compose(slot, cd);
     if (withEdge) {
-      var er = M.cornerRadius ? M.cornerRadius(doc) : 0;
+      var er = M.cornerRadius ? M.cornerRadius(cd) : 0;
       src = R.addEdgeLine(R.roundCorners(src, er), er);
     }
     var w = canvas.clientWidth || 104;
-    var h = Math.max(8, Math.round(w * (doc.h / doc.w)));
+    var h = Math.max(8, Math.round(w * (cd.h / cd.w)));
     var dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -1588,7 +1592,7 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingQuality = 'high';
-    var tr = M.cornerRadius ? M.cornerRadius(doc) * (w / doc.w) : 0;
+    var tr = M.cornerRadius ? M.cornerRadius(cd) * (w / cd.w) : 0;
     if (tr > 0) {
       ctx.beginPath();
       roundRect(ctx, 0, 0, w, h, tr);
@@ -1614,6 +1618,7 @@
     var slot = M.slot();
     var cv = view();
     if (!doc || !cv) return;
+    var cd = slot ? M.canvasDoc(slot, doc) : doc;
 
     var stage = cv.parentNode;
     var dpr = window.devicePixelRatio || 1;
@@ -1639,19 +1644,19 @@
     ctx.scale(v.scale, v.scale);
 
     // 通知窗口本身为圆角，画布按同样圆角裁切显示（导出仍为完整矩形）
-    var radius = M.cornerRadius ? M.cornerRadius(doc) : 0;
+    var radius = M.cornerRadius ? M.cornerRadius(cd) : 0;
     ctx.save();
     if (radius > 0) {
       ctx.beginPath();
-      roundRect(ctx, 0, 0, doc.w, doc.h, radius);
+      roundRect(ctx, 0, 0, cd.w, cd.h, radius);
       ctx.clip();
     }
 
     if (slot) {
-      ctx.drawImage(R.compose(slot, doc), 0, 0, doc.w, doc.h);
+      ctx.drawImage(R.compose(slot, cd), 0, 0, cd.w, cd.h);
     } else {
-      ctx.fillStyle = doc.bg;
-      ctx.fillRect(0, 0, doc.w, doc.h);
+      ctx.fillStyle = cd.bg;
+      ctx.fillRect(0, 0, cd.w, cd.h);
     }
 
     // 参考图（实机截图），仅用于对齐，不参与导出
@@ -1660,25 +1665,25 @@
     if (ov && ov.visible && ovRec) {
       ctx.save();
       ctx.globalAlpha = ov.alpha;
-      ctx.drawImage(ovRec.el, 0, 0, doc.w, doc.h);
+      ctx.drawImage(ovRec.el, 0, 0, cd.w, cd.h);
       ctx.restore();
     }
 
-    if (M.state.view.preview) drawPreview(ctx, doc, slot, v.scale);
+    if (M.state.view.preview) drawPreview(ctx, cd, slot, v.scale);
     ctx.restore();
-    if (M.state.view.guides) drawGuides(ctx, doc, v.scale);
+    if (M.state.view.guides) drawGuides(ctx, cd, v.scale);
     drawSelection(ctx, slot, v.scale);
-    if (M.state.snap) drawSnapLines(ctx, M.state.snap, doc, v.scale);
+    if (M.state.snap) drawSnapLines(ctx, M.state.snap, cd, v.scale);
 
     ctx.setLineDash([]);
     ctx.lineWidth = 1 / v.scale;
     ctx.strokeStyle = 'rgba(255,255,255,.26)';
     if (radius > 0) {
       ctx.beginPath();
-      roundRect(ctx, 0, 0, doc.w, doc.h, radius);
+      roundRect(ctx, 0, 0, cd.w, cd.h, radius);
       ctx.stroke();
     } else {
-      ctx.strokeRect(0, 0, doc.w, doc.h);
+      ctx.strokeRect(0, 0, cd.w, cd.h);
     }
 
     ctx.restore();
@@ -1770,6 +1775,7 @@
 
   // 通知成品图（背景图层 + 预览图标与文字）：海报「通知图」与选择弹窗缩略图使用
   R.buildNotice = function (doc, slot, texts, iconSrc) {
+    doc = M.canvasDoc(slot, doc || M.doc());
     var cv = build(slot, doc);
     var rows = M.previewRows(doc.tplId, slot && slot.key, texts);
     var g = M.GUIDES[doc.tplId];
@@ -2295,7 +2301,7 @@
       ctx.setLineDash([6 * k, 5 * k]);
       ctx.strokeStyle = 'rgba(91, 157, 255, .85)';
       ctx.lineWidth = 1.4 * k;
-      var doc = M.doc();
+      var doc = M.activeCanvas();
       ctx.strokeRect(k, k, doc.w - 2 * k, doc.h - 2 * k);
     }
 
