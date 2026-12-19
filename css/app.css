@@ -442,8 +442,24 @@ body {
 .layer .lbtn.lock.on:hover { color: #ffd27a; background: #2c2618; }
 .layer.locked .lname { color: #bfb08f; }
 
+/* 删除按钮：用居中绘制的叉号，避免字体字形偏上 */
+.layer .lbtn.del .ico { position: relative; display: block; width: 11px; height: 11px; }
+.layer .lbtn.del .ico::before,
+.layer .lbtn.del .ico::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 1.6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.layer .lbtn.del .ico::before { transform: translate(-50%, -50%) rotate(45deg); }
+.layer .lbtn.del .ico::after { transform: translate(-50%, -50%) rotate(-45deg); }
+
 /* 不同步锁：同步到组内时保留本图该图层，且不会复制出去 */
-.layer .lbtn.nosync { font-size: 15px; }
+.layer .lbtn.nosync { font-size: 13px; }
 .layer .lbtn.nosync.on { color: #6fc7ff; }
 .layer .lbtn.nosync.on:hover { color: #a8dcff; background: #182733; }
 .layer.nosync .lname { color: #a9cbe6; }

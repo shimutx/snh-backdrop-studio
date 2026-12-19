@@ -228,8 +228,9 @@
     });
     row.appendChild(noSyncBtn);
 
-    var del = h('button', 'lbtn', '×');
+    var del = h('button', 'lbtn del');
     del.title = '删除图层';
+    del.appendChild(h('span', 'ico'));
     del.addEventListener('click', function (e) {
       e.stopPropagation();
       deleteLayer(L.id);
