@@ -5018,12 +5018,12 @@
     return ACH_API + encodeURIComponent(String(appid || '').trim());
   }
 
-  // 自动获取成就 JSON 的代理方式：优先 allorigins，失败时依次回退
+  // 自动获取成就 JSON 的代理方式：优先 allorigins get（实测更稳定），失败时依次回退
   function achFetchStrategies(id) {
     var target = achApiUrl(id);
     return [
-      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 15000 },
       { name: 'api.allorigins.win (get)', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 15000, unwrap: true },
+      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 15000 },
       { name: 'api.codetabs.com', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(target), timeout: 8000 }
     ];
   }
@@ -5410,16 +5410,16 @@
     appin.placeholder = '如 3489700 或 https://store.steampowered.com/app/3681010?snr=5000_5100__';
     appin.value = ac.appid || '';
     row1.appendChild(appin);
-    var autoBtn = h('button', 'btn primary ach-auto', '自动获取 JSON');
+    var autoBtn = h('button', 'btn primary ach-auto', '自动获取成就');
     autoBtn.type = 'button';
-    autoBtn.title = '自动通过公共代理获取并导入成就 JSON，无需手动复制粘贴；失败时可点「打开成就接口」手动复制';
+    autoBtn.title = '自动通过公共代理获取并导入成就列表，无需手动复制粘贴；失败时可点「打开成就接口」手动复制';
     row1.appendChild(autoBtn);
     var openBtn = h('button', 'btn ach-open', '打开成就接口');
     openBtn.type = 'button';
     openBtn.title = '在新标签页打开 Steam 成就接口地址；自动获取失败时，复制页面返回的 JSON 粘贴到下方解析';
     row1.appendChild(openBtn);
     imp.appendChild(row1);
-    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「自动获取 JSON」（通过公共代理，可能需要加速器）即可自动导入；若自动获取失败，可点「打开成就接口」→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制 JSON，粘贴到下方解析。'));
+    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「自动获取成就」通过公共代理自动导入；若自动获取失败，可点「打开成就接口」（可能需要加速器）→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制成就 JSON，粘贴到下方解析。'));
     var ta = document.createElement('textarea');
     ta.className = 'text mono ach-json';
     ta.rows = 3;
