@@ -169,8 +169,8 @@
         { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5 },
         { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5 },
         { key: 'darkness', label: '背景暗度（0-255）', type: 'int', min: 0, max: 255, step: 1 },
-        { key: 'rare_cond', label: '稀有成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1 },
-        { key: 'legend_cond', label: '传说成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1 },
+        { key: 'rare_cond', label: '稀有成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
+        { key: 'legend_cond', label: '传说成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
         { key: 'gif', label: '右侧图标支持 GIF', type: 'bool' },
         { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool' },
         { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool' }
@@ -335,6 +335,7 @@
   var titleTextEl = null;
   var currentPack = null;
   var currentCfg = null;
+  var currentRarityWarns = [];
 
   function defaultCfg(pack) {
     return { name: '「' + pack.short + '」SNH主题', description: '', fields: pack.defaults(), dirty: false };
@@ -505,9 +506,239 @@
     grid.appendChild(row);
   }
 
+  function clampRate(v, fb) {
+    var n = parseFloat(v);
+    if (!isFinite(n)) n = fb;
+    n = Math.max(0, Math.min(100, n));
+    return Math.round(n * 10) / 10;
+  }
+
+  function fmtRate(n) {
+    return String(Math.round(n * 100) / 100);
+  }
+
+  function flashRarityWarnEl(el) {
+    if (!el) return;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+    clearTimeout(flashRarityWarnEl._t);
+    flashRarityWarnEl._t = setTimeout(function () { el.classList.remove('flash'); }, 2300);
+  }
+
+  // 成就通知：稀有度阈值可视化设置 + 已配置成就解锁率提示
+  function buildRarityPanel(cfg) {
+    var wrap = h('div', 'tp-rarity');
+    var head = h('div', 'tp-rarity-head');
+    head.appendChild(h('span', 'tp-rarity-title', '成就稀有度（按解锁率判定）'));
+    head.appendChild(h('span', 'tp-rarity-sub', '解锁率从高到低 →　最后一枚解锁的成就是圆满通关（与解锁率无关）'));
+    wrap.appendChild(head);
+
+    var bar = h('div', 'tp-rarity-bar');
+    var segNormal = h('div', 'tp-rarity-seg normal');
+    var segRare = h('div', 'tp-rarity-seg rare');
+    var segLegend = h('div', 'tp-rarity-seg legend');
+    function segText(seg, title) {
+      seg.appendChild(h('b', null, title));
+      var sp = h('span', null, '');
+      seg.appendChild(sp);
+      return sp;
+    }
+    var subNormal = segText(segNormal, '普通成就');
+    var subRare = segText(segRare, '稀有成就');
+    var subLegend = segText(segLegend, '传说成就');
+    bar.appendChild(segNormal);
+    bar.appendChild(segRare);
+    bar.appendChild(segLegend);
+    wrap.appendChild(bar);
+
+    var row = h('div', 'tp-rarity-row');
+    var conds = h('div', 'tp-rarity-conds');
+    function condBox(labelText, cls, value, tip) {
+      var box = h('label', 'tp-cond ' + cls);
+      box.title = tip;
+      box.appendChild(h('span', null, labelText));
+      var input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'num tp-input tp-rarity-in';
+      input.min = '0';
+      input.max = '100';
+      input.step = '0.1';
+      input.value = String(value === undefined || value === null ? '' : value);
+      box.appendChild(input);
+      box.appendChild(h('span', 'tp-cond-unit', '%'));
+      return { box: box, input: input };
+    }
+    var rareCtl = condBox('稀有成就条件 <', 'nr', cfg.fields.rare_cond, '解锁率低于此值才进入稀有 / 传说；高于此值为普通成就');
+    var legendCtl = condBox('传说成就条件 <', 'rl', cfg.fields.legend_cond, '解锁率低于此值为传说成就；介于两个阈值之间为稀有成就');
+    conds.appendChild(rareCtl.box);
+    conds.appendChild(legendCtl.box);
+    var resetCondBtn = h('button', 'tp-cond-reset');
+    resetCondBtn.type = 'button';
+    resetCondBtn.title = '恢复默认稀有度阈值（稀有 25% / 传说 10%）';
+    resetCondBtn.setAttribute('aria-label', '恢复默认稀有度阈值');
+    resetCondBtn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5"/><path d="M3 2.8v2.7h2.7"/></svg>';
+    resetCondBtn.addEventListener('click', function () {
+      cfg.fields.rare_cond = 25;
+      cfg.fields.legend_cond = 10;
+      rareCtl.input.value = '25';
+      legendCtl.input.value = '10';
+      notifyDirty(cfg);
+      update();
+    });
+    conds.appendChild(resetCondBtn);
+    row.appendChild(conds);
+    var statEl = h('div', 'tp-rarity-stat');
+    row.appendChild(statEl);
+    wrap.appendChild(row);
+    var warnEl = h('div', 'tp-rarity-warn');
+    warnEl.hidden = true;
+    wrap.appendChild(warnEl);
+
+    function update() {
+      var rare = clampRate(cfg.fields.rare_cond, 25);
+      var legend = clampRate(cfg.fields.legend_cond, 10);
+      var wR = Math.max(0, rare - legend);
+      var wL = legend;
+      var wN = Math.max(0, 100 - wR - wL);
+      segNormal.style.width = wN + '%';
+      segRare.style.width = wR + '%';
+      segLegend.style.width = wL + '%';
+      segNormal.title = '普通成就：解锁率 > ' + fmtRate(rare) + '%';
+      segRare.title = '稀有成就：' + fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%';
+      segLegend.title = '传说成就：解锁率 < ' + fmtRate(legend) + '%';
+      subNormal.textContent = '解锁率 > ' + fmtRate(rare) + '%';
+      subRare.textContent = wR > 0 ? (fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%') : '无区间';
+      subLegend.textContent = '解锁率 < ' + fmtRate(legend) + '%';
+      segNormal.classList.remove('empty');
+      segRare.classList.remove('empty');
+      segLegend.classList.remove('empty');
+
+      var list = (M.state.achievements && M.state.achievements.list) || [];
+      var pcts = [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i] ? list[i].percent : null;
+        if (typeof p === 'number' && isFinite(p)) pcts.push(p);
+      }
+      statEl.innerHTML = '';
+      warnEl.innerHTML = '';
+      var warnWasHidden = warnEl.hidden;
+      warnEl.hidden = true;
+      var warns = [];
+      if (rare <= legend) {
+        warns.push('稀有成就条件需大于传说成就条件，当前不会触发「稀有成就」通知。');
+      }
+      if (legend <= 0) {
+        warns.push('传说成就条件为 0%，不会触发「传说成就」通知；请提高该阈值。');
+      }
+      if (!list.length) {
+        statEl.textContent = '尚未在「配置成就」中配置成就列表；配置后可在这里提示各稀有度通知是否会被触发。';
+      } else if (!pcts.length) {
+        statEl.textContent = '已配置 ' + list.length + ' 个成就（含「圆满通关」1 个），但缺少解锁率数据，无法检查各稀有度通知是否会被触发。';
+      } else {
+        var pN = 0, pR = 0, pL = 0;
+        var minP = pcts[0];
+        for (var k = 0; k < pcts.length; k++) {
+          if (pcts[k] > rare) pN++;
+          else if (pcts[k] < legend) pL++;
+          else pR++;
+          if (pcts[k] < minP) minP = pcts[k];
+        }
+        // 最后一个解锁的成就触发「圆满通关」，按最低解锁率占用并替换对应区间的 1 个名额
+        var cN = pN, cR = pR, cL = pL, cC = 1;
+        if (minP > rare) cN = Math.max(0, cN - 1);
+        else if (minP < legend) cL = Math.max(0, cL - 1);
+        else cR = Math.max(0, cR - 1);
+        statEl.appendChild(document.createTextNode('当前已配置 ' + list.length + ' 个成就' +
+          (pcts.length < list.length ? '（' + pcts.length + ' 个有解锁率）' : '') + '：'));
+        statEl.appendChild(h('span', 'tp-stat-item c-normal', '普通 ' + cN));
+        statEl.appendChild(document.createTextNode(' · '));
+        statEl.appendChild(h('span', 'tp-stat-item c-rare', '稀有 ' + cR));
+        statEl.appendChild(document.createTextNode(' · '));
+        statEl.appendChild(h('span', 'tp-stat-item c-legend', '传说 ' + cL));
+        statEl.appendChild(document.createTextNode(' · '));
+        statEl.appendChild(h('span', 'tp-stat-item c-complete', '圆满通关 ' + cC));
+        statEl.appendChild(document.createTextNode(' 个'));
+        // 某稀有度实际可触发数量为 0 时，区间条对应段变灰且名称划掉，直观提示不会触发
+        segNormal.classList.toggle('empty', cN === 0);
+        segRare.classList.toggle('empty', cR === 0);
+        segLegend.classList.toggle('empty', cL === 0);
+
+        if (rare > legend) {
+          if (pR === 0) {
+            warns.push('当前成就中没有解锁率在 ' + fmtRate(legend) + '% ~ ' + fmtRate(rare) + '% 的成就，不会触发「稀有成就」通知；可适当调整阈值。');
+          } else if (cR === 0) {
+            warns.push('当前稀有区间内只有最后解锁的那一个成就，它会计入「圆满通关」，因此不会触发「稀有成就」通知；可适当调整阈值。');
+          }
+        }
+        if (legend > 0) {
+          if (pL === 0) {
+            warns.push('当前成就中没有解锁率低于 ' + fmtRate(legend) + '% 的成就，不会触发「传说成就」通知；可适当提高传说阈值。');
+          } else if (cL === 0) {
+            warns.push('当前解锁率低于 ' + fmtRate(legend) + '% 的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「传说成就」通知；可适当提高传说阈值。');
+          }
+        }
+        if (pN === 0) {
+          warns.push('当前成就解锁率都没有高于普通阈值，不会触发「普通成就」通知；可适当提高稀有阈值。');
+        } else if (cN === 0) {
+          warns.push('当前高于普通阈值的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「普通成就」通知。');
+        }
+        if (pcts.length < list.length) {
+          warns.push('有 ' + (list.length - pcts.length) + ' 个成就缺少解锁率数据，统计结果可能不完整。');
+        }
+      }
+      currentRarityWarns = warns.slice();
+      if (warns.length) {
+        for (var wi = 0; wi < warns.length; wi++) {
+          warnEl.appendChild(h('div', null, warns[wi]));
+        }
+        warnEl.hidden = false;
+        if (warnWasHidden) {
+          setTimeout(function () {
+            if (!warnEl.hidden) flashRarityWarnEl(warnEl);
+          }, 0);
+        }
+      }
+    }
+
+    function onCondInput(which) {
+      var input = which === 'rare' ? rareCtl.input : legendCtl.input;
+      var key = which === 'rare' ? 'rare_cond' : 'legend_cond';
+      var n = parseFloat(input.value);
+      cfg.fields[key] = isFinite(n) ? n : input.value;
+      notifyDirty(cfg);
+      update();
+    }
+
+    function onCondChange(which) {
+      var rare = clampRate(cfg.fields.rare_cond, 25);
+      var legend = clampRate(cfg.fields.legend_cond, 10);
+      if (which === 'rare') {
+        if (legend > rare) legend = rare;
+      } else {
+        if (rare < legend) rare = legend;
+      }
+      cfg.fields.rare_cond = rare;
+      cfg.fields.legend_cond = legend;
+      rareCtl.input.value = fmtRate(rare);
+      legendCtl.input.value = fmtRate(legend);
+      notifyDirty(cfg);
+      update();
+    }
+
+    rareCtl.input.addEventListener('input', function () { onCondInput('rare'); });
+    legendCtl.input.addEventListener('input', function () { onCondInput('legend'); });
+    rareCtl.input.addEventListener('change', function () { onCondChange('rare'); });
+    legendCtl.input.addEventListener('change', function () { onCondChange('legend'); });
+
+    update();
+    return wrap;
+  }
+
   function renderDialog() {
     var pack = currentPack;
     var cfg = currentCfg;
+    currentRarityWarns = [];
     bodyEl.innerHTML = '';
 
     bodyEl.appendChild(h('div', 'tp-notice', '提示：此处仅可配置主题包的基础参数，更详细的配置仍需在 SteamNotifierHooray 中配置。'));
@@ -524,6 +755,14 @@
     nameRow.appendChild(h('span', 'tp-ext', pack.ext));
 
     var appid = String((M.state.achievements && M.state.achievements.appid) || '');
+    var projName = (SNH.ui && SNH.ui.getProjectName) ? SNH.ui.getProjectName() : '';
+    var projIsDefault = (SNH.ui && SNH.ui.isDefaultProjectName) ? SNH.ui.isDefaultProjectName() : !projName;
+    var useProjBtn = h('button', 'mini tp-use-proj', '使用工程名称');
+    useProjBtn.type = 'button';
+    useProjBtn.disabled = !!projIsDefault;
+    useProjBtn.title = projIsDefault
+      ? '请先在顶栏双击工程名称完成命名'
+      : '使用当前工程名称「' + projName + '」作为主题包文件名（自动带上「' + pack.short + '」前缀）';
     var swBtn = h('button', 'mini tp-switch', '随游戏切换主题');
     swBtn.type = 'button';
     function syncSwitch() {
@@ -549,11 +788,29 @@
       syncSwitch();
       notifyDirty(cfg);
     });
+    useProjBtn.addEventListener('click', function () {
+      var pn = (SNH.ui && SNH.ui.getProjectName) ? SNH.ui.getProjectName() : '';
+      var isDef = (SNH.ui && SNH.ui.isDefaultProjectName) ? SNH.ui.isDefaultProjectName() : !pn;
+      if (isDef || !pn) {
+        toast('请先在顶栏双击工程名称完成命名', 'err');
+        return;
+      }
+      var base = '「' + pack.short + '」' + pn;
+      var suffix = appid ? ('_' + appid) : '';
+      var cur = String(nameIn.value || '');
+      var suffixOn = !!suffix && cur.slice(-suffix.length) === suffix;
+      var next = base + (suffixOn ? suffix : '');
+      nameIn.value = next;
+      cfg.name = next;
+      syncSwitch();
+      notifyDirty(cfg);
+    });
     nameIn.addEventListener('input', function () {
       cfg.name = nameIn.value;
       syncSwitch();
       notifyDirty(cfg);
     });
+    nameRow.appendChild(useProjBtn);
     nameRow.appendChild(swBtn);
     top.appendChild(nameRow);
     syncSwitch();
@@ -575,11 +832,19 @@
 
     bodyEl.appendChild(h('div', 'tp-hint', '以下字段与 SNH 主程序模板一致，可直接修改；支持 {AchName}、{AchDesc}、{TransparentIcon} 等占位符。'));
 
+    if (pack.type === 'achievement') bodyEl.appendChild(buildRarityPanel(cfg));
+
     var sec0 = h('section', 'tp-section');
-    sec0.appendChild(h('h4', null, '通用设置'));
+    sec0.appendChild(h('h4', null, '通知设置'));
     var grid0 = h('div', 'tp-grid');
-    pack.common.forEach(function (def) { addFieldControl(grid0, def, cfg); });
+    var checks0 = h('div', 'tp-checks-row');
+    pack.common.forEach(function (def) {
+      if (def.rarityRow) return;
+      if (def.type === 'bool') addFieldControl(checks0, def, cfg);
+      else addFieldControl(grid0, def, cfg);
+    });
     sec0.appendChild(grid0);
+    if (checks0.children.length) sec0.appendChild(checks0);
     bodyEl.appendChild(sec0);
 
     pack.slots.forEach(function (slot) {
@@ -689,6 +954,25 @@
     var pack = currentPack;
     var cfg = currentCfg;
     if (SNH.ui && SNH.ui.endSlotFileEdit) SNH.ui.endSlotFileEdit();
+    if (pack.type === 'achievement') {
+      var rare = clampRate(cfg.fields.rare_cond, 25);
+      var legend = clampRate(cfg.fields.legend_cond, 10);
+      if (rare < legend) rare = legend;
+      cfg.fields.rare_cond = rare;
+      cfg.fields.legend_cond = legend;
+      if (currentRarityWarns.length) {
+        var okExport = window.confirm('当前成就稀有度设置可能不合适：\n' + currentRarityWarns.join('\n') +
+          '\n\n继续导出后，对应稀有度通知可能不会触发。确定仍然继续导出？');
+        if (!okExport) {
+          var warnNode = modalEl ? modalEl.querySelector('.tp-rarity-warn') : null;
+          if (warnNode) {
+            if (warnNode.scrollIntoView) warnNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            flashRarityWarnEl(warnNode);
+          }
+          return;
+        }
+      }
+    }
     var base = String(cfg.name || '').trim() || ('「' + pack.short + '」SNH主题');
     base = base.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || ('「' + pack.short + '」SNH主题');
     var doc = M.doc();

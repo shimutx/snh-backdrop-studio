@@ -5018,6 +5018,35 @@
     return ACH_API + encodeURIComponent(String(appid || '').trim());
   }
 
+  // 自动获取成就 JSON 的代理方式：优先 allorigins，失败时依次回退
+  function achFetchStrategies(id) {
+    var target = achApiUrl(id);
+    return [
+      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 15000 },
+      { name: 'api.allorigins.win (get)', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 15000, unwrap: true },
+      { name: 'api.codetabs.com', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(target), timeout: 8000 }
+    ];
+  }
+
+  function fetchAchWithTimeout(url, ms) {
+    if (typeof AbortController === 'undefined') {
+      return window.fetch(url, { method: 'GET', cache: 'no-store' }).then(function (resp) {
+        return resp.text().then(function (text) { return { resp: resp, text: text }; });
+      });
+    }
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    return window.fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal }).then(function (resp) {
+      return resp.text().then(function (text) { return { resp: resp, text: text }; });
+    }).then(function (r) {
+      clearTimeout(timer);
+      return r;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+
   // 支持纯数字 AppID 或 Steam 商店网址（.../app/3681010/...），返回数字 AppID
   function parseAchAppId(text) {
     var s = String(text || '').trim();
@@ -5381,12 +5410,16 @@
     appin.placeholder = '如 3489700 或 https://store.steampowered.com/app/3681010?snr=5000_5100__';
     appin.value = ac.appid || '';
     row1.appendChild(appin);
-    var openBtn = h('button', 'btn primary ach-open', '打开成就接口');
+    var autoBtn = h('button', 'btn primary ach-auto', '自动获取 JSON');
+    autoBtn.type = 'button';
+    autoBtn.title = '自动通过公共代理获取并导入成就 JSON，无需手动复制粘贴；失败时可点「打开成就接口」手动复制';
+    row1.appendChild(autoBtn);
+    var openBtn = h('button', 'btn ach-open', '打开成就接口');
     openBtn.type = 'button';
-    openBtn.title = '在新标签页打开 Steam 成就接口地址；复制页面返回的 JSON 粘贴到下方解析';
+    openBtn.title = '在新标签页打开 Steam 成就接口地址；自动获取失败时，复制页面返回的 JSON 粘贴到下方解析';
     row1.appendChild(openBtn);
     imp.appendChild(row1);
-    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「打开成就接口」（可能需要加速器）→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制 JSON，粘贴到下方解析。'));
+    imp.appendChild(h('div', 'ach-note', '操作：填写 AppID 或商店链接 → 点「自动获取 JSON」（通过公共代理，可能需要加速器）即可自动导入；若自动获取失败，可点「打开成就接口」→ 在返回页面按 Ctrl+A 全选、Ctrl+C 复制 JSON，粘贴到下方解析。'));
     var ta = document.createElement('textarea');
     ta.className = 'text mono ach-json';
     ta.rows = 3;
@@ -5441,6 +5474,76 @@
 
     if (ac.list.length) setStatus('已载入 ' + ac.list.length + ' 个成就' + (ac.appid ? '（AppID ' + ac.appid + '）' : ''), false);
     renderAllSlots();
+
+    function autoFetchAchievements() {
+      var rawAuto = String(appin.value || '').trim();
+      if (!rawAuto) {
+        setStatus('请先填写 AppID 或商店链接', true);
+        appin.focus();
+        return;
+      }
+      var idAuto = parseAchAppId(rawAuto);
+      if (!idAuto) {
+        setStatus('无法识别 AppID，请填写纯数字或商店链接', true);
+        appin.focus();
+        return;
+      }
+      var strategies = achFetchStrategies(idAuto);
+      var si = 0;
+      var lastErr = '';
+      var oldLabel = autoBtn.textContent;
+      autoBtn.disabled = true;
+      autoBtn.textContent = '获取中…';
+
+      function restoreBtn() {
+        autoBtn.disabled = false;
+        autoBtn.textContent = oldLabel;
+      }
+      function tryNextStrategy() {
+        if (si >= strategies.length) {
+          restoreBtn();
+          setStatus('自动获取失败：' + (lastErr || '网络异常') +
+            '；可点「打开成就接口」按 Ctrl+A 全选、Ctrl+C 复制 JSON 粘贴到下方解析', true);
+          return;
+        }
+        var st = strategies[si++];
+        setStatus('正在自动获取成就列表（' + st.name + '）…', false);
+        fetchAchWithTimeout(st.url, st.timeout || 15000).then(function (r) {
+          if (!r.resp.ok) throw new Error('HTTP ' + r.resp.status);
+          var body = r.text;
+          if (st.unwrap) {
+            var wrap = JSON.parse(body);
+            body = wrap && wrap.contents;
+            if (typeof body !== 'string') throw new Error('代理响应缺少 contents');
+          }
+          var trimmed = String(body || '').trim();
+          var list;
+          try {
+            list = parseAchievementJson(trimmed, idAuto);
+          } catch (parseErr) {
+            throw new Error('返回内容不是有效成就 JSON（' + parseErr.message + '）');
+          }
+          ta.value = trimmed;
+          applyAchList(list, idAuto);
+          appin.value = M.state.achievements.appid || idAuto;
+          renderAllSlots();
+          restoreBtn();
+          setStatus('已自动获取并导入 ' + list.length + ' 个成就（AppID ' + idAuto + '，来源：' + st.name + '）', false);
+          autosave();
+        }).catch(function (err) {
+          lastErr = err && err.message ? err.message : String(err);
+          tryNextStrategy();
+        });
+      }
+      tryNextStrategy();
+    }
+    autoBtn.addEventListener('click', autoFetchAchievements);
+    appin.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !autoBtn.disabled) {
+        e.preventDefault();
+        autoFetchAchievements();
+      }
+    });
 
     openBtn.addEventListener('click', function () {
       var raw = String(appin.value || '').trim();
@@ -6314,6 +6417,12 @@
     },
     projectChanged: function () {
       autosave();
+    },
+    getProjectName: function () {
+      return projectName;
+    },
+    isDefaultProjectName: function () {
+      return isDefaultProjectName(projectName);
     }
   };
 
