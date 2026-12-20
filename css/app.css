@@ -1128,6 +1128,8 @@ input[type="range"].tiny { width: 84px; }
 
 /* 扩图弹窗 */
 .modal-sm { width: min(720px, calc(100vw - 48px)); }
+.modal-about { width: min(680px, calc(100vw - 48px)); height: min(90vh, 880px); max-height: min(90vh, 880px); }
+.modal-about .modal-body { flex: 1 1 auto; min-height: 0; }
 
 .op-preview {
   display: flex;

@@ -5832,7 +5832,7 @@
     host.dataset.ready = '1';
 
     host.appendChild(el('p', 'about-intro',
-      'Backdrop Studio 是 SteamNotifierHooray 的通知背景制作工具：导入图片，用拖动、缩放与渐变快速拼出成就 / 好友 / 启动通知的背景，导出后直接放进程序的 NotifyBackgrounds 目录。'));
+      'Backdrop Studio 是 SteamNotifierHooray 的通知背景制作工具：导入图片并排版后导出，通知背景图放入 userdata\\config\\NotifyBackgrounds，通知主题放入 userdata\\config\\Themes。'));
 
     host.appendChild(el('div', 'about-meta', '作者：诗木'));
 
