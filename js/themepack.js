@@ -535,9 +535,11 @@
     wrap.appendChild(head);
 
     var bar = h('div', 'tp-rarity-bar');
+    var track = h('div', 'tp-rarity-track');
     var segNormal = h('div', 'tp-rarity-seg normal');
     var segRare = h('div', 'tp-rarity-seg rare');
     var segLegend = h('div', 'tp-rarity-seg legend');
+    var segComplete = h('div', 'tp-rarity-seg complete');
     function segText(seg, title) {
       seg.appendChild(h('b', null, title));
       var sp = h('span', null, '');
@@ -547,9 +549,14 @@
     var subNormal = segText(segNormal, '普通成就');
     var subRare = segText(segRare, '稀有成就');
     var subLegend = segText(segLegend, '传说成就');
-    bar.appendChild(segNormal);
-    bar.appendChild(segRare);
-    bar.appendChild(segLegend);
+    var subComplete = segText(segComplete, '圆满通关');
+    subComplete.textContent = '最后解锁';
+    segComplete.title = '圆满通关：最后解锁的成就（与解锁率无关，占用对应稀有度区间的 1 个名额）';
+    track.appendChild(segNormal);
+    track.appendChild(segRare);
+    track.appendChild(segLegend);
+    bar.appendChild(track);
+    bar.appendChild(segComplete);
     wrap.appendChild(bar);
 
     var row = h('div', 'tp-rarity-row');
@@ -613,6 +620,7 @@
       segNormal.classList.remove('empty');
       segRare.classList.remove('empty');
       segLegend.classList.remove('empty');
+      segComplete.classList.remove('empty');
 
       var list = (M.state.achievements && M.state.achievements.list) || [];
       var pcts = [];
