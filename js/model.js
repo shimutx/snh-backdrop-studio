@@ -719,7 +719,7 @@
       y: 0,
       w: 10,
       h: 10,
-      thick: 8,
+      thick: 10,
       glow: 12,
       lockRatio: true,
       hex: M.borderDefaultHex(slotKey),

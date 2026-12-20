@@ -2916,6 +2916,7 @@
     b.body.appendChild(borderColorRow('主色', L.hex, function (v) {
       M.beginEdit();
       L.hex = v;
+      R.hideSelection = true;   // 改颜色时隐藏画布上的操作点，方便直接看颜色变化
       redrawSamples();
       schedulePaint();
     }));
@@ -2929,6 +2930,7 @@
         M.beginEdit();
         L.hex = t.hex;
         M.endEdit();
+        R.hideSelection = true;   // 切换预设颜色时隐藏操作点，方便直接看颜色变化
         refreshProps();
         refreshThumbs();
         R.paint();
@@ -2941,6 +2943,7 @@
     b.body.appendChild(borderColorRow('辅色', L.hex2, function (v) {
       M.beginEdit();
       L.hex2 = v;
+      R.hideSelection = true;   // 改颜色时隐藏画布上的操作点，方便直接看颜色变化
       redrawSamples();
       schedulePaint();
     }));
