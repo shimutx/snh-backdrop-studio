@@ -5018,13 +5018,13 @@
     return ACH_API + encodeURIComponent(String(appid || '').trim());
   }
 
-  // 自动获取成就 JSON 的代理方式：优先 allorigins get（实测更稳定），失败时依次回退
+  // 自动获取成就 JSON 的代理方式：优先 cors.dev（实测稳定秒开），失败时依次回退 allorigins get / raw
   function achFetchStrategies(id) {
     var target = achApiUrl(id);
     return [
-      { name: 'api.allorigins.win (get)', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 15000, unwrap: true },
-      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 15000 },
-      { name: 'api.codetabs.com', url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(target), timeout: 8000 }
+      { name: 'proxy.cors.dev', url: 'https://proxy.cors.dev/' + target, timeout: 20000 },
+      { name: 'api.allorigins.win (get)', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 8000, unwrap: true },
+      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 8000 }
     ];
   }
 
