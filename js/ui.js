@@ -5019,12 +5019,13 @@
   }
 
   // 自动获取成就 JSON 的代理方式：优先 cors.dev（实测稳定秒开），失败时依次回退 allorigins get / raw
+  // 界面只显示 proxy1 / proxy2 / proxy3 代称，不暴露实际代理地址
   function achFetchStrategies(id) {
     var target = achApiUrl(id);
     return [
-      { name: 'proxy.cors.dev', url: 'https://proxy.cors.dev/' + target, timeout: 20000 },
-      { name: 'api.allorigins.win (get)', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 8000, unwrap: true },
-      { name: 'api.allorigins.win', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 8000 }
+      { label: 'proxy1', url: 'https://proxy.cors.dev/' + target, timeout: 20000 },
+      { label: 'proxy2', url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(target), timeout: 8000, unwrap: true },
+      { label: 'proxy3', url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(target), timeout: 8000 }
     ];
   }
 
@@ -5507,7 +5508,7 @@
           return;
         }
         var st = strategies[si++];
-        setStatus('正在自动获取成就列表（' + st.name + '）…', false);
+        setStatus('正在自动获取成就列表（' + st.label + '）…', false);
         fetchAchWithTimeout(st.url, st.timeout || 15000).then(function (r) {
           if (!r.resp.ok) throw new Error('HTTP ' + r.resp.status);
           var body = r.text;
@@ -5528,7 +5529,7 @@
           appin.value = M.state.achievements.appid || idAuto;
           renderAllSlots();
           restoreBtn();
-          setStatus('已自动获取并导入 ' + list.length + ' 个成就（AppID ' + idAuto + '，来源：' + st.name + '）', false);
+          setStatus('已自动获取并导入 ' + list.length + ' 个成就（AppID ' + idAuto + '，来源：' + st.label + '）', false);
           autosave();
         }).catch(function (err) {
           lastErr = err && err.message ? err.message : String(err);
