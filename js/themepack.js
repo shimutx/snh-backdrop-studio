@@ -171,6 +171,7 @@
         { key: 'darkness', label: '背景暗度（0-255）', type: 'int', min: 0, max: 255, step: 1 },
         { key: 'rare_cond', label: '稀有成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
         { key: 'legend_cond', label: '传说成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
+        { key: 'rank_mode', label: '按排名判定', type: 'bool', rarityRow: true },
         { key: 'gif', label: '右侧图标支持 GIF', type: 'bool' },
         { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool' },
         { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool' }
@@ -225,7 +226,7 @@
         return {
           animation: 4, position: 2, distance: 3.0, duration: 5.0, darkness: 0,
           gif: false, right_circular_icon: true, background_gif: false,
-          rare_cond: 25.0, legend_cond: 10.0,
+          rare_cond: 25.0, legend_cond: 10.0, rank_mode: true,
           normal_notice_title: '解锁成就！', normal_heading: '{AchName}', normal_description: '{AchDesc}',
           normal_icon: '{TrophyIcon}', normal_right_icon: '{TransparentIcon}', normal_sound: '{AchvSound}',
           rare_notice_title: '解锁稀有成就！', rare_heading: '{AchName}', rare_description: '{AchDesc}',
@@ -517,6 +518,12 @@
     return String(Math.round(n * 100) / 100);
   }
 
+  function isRankModeOn(cfg) {
+    var v = cfg && cfg.fields ? cfg.fields.rank_mode : undefined;
+    if (v === undefined || v === null) return true;
+    return v === true || v === 1 || v === '1' || v === 'true';
+  }
+
   function flashRarityWarnEl(el) {
     if (!el) return;
     el.classList.remove('flash');
@@ -530,7 +537,27 @@
   function buildRarityPanel(cfg) {
     var wrap = h('div', 'tp-rarity');
     var head = h('div', 'tp-rarity-head');
-    head.appendChild(h('span', 'tp-rarity-title', '成就稀有度（按解锁率判定）'));
+    var titleWrap = h('span', 'tp-rarity-titlewrap');
+    var titleEl = h('span', 'tp-rarity-title', '成就稀有度（按排名判定）');
+    var helpEl = h('span', 'tp-rarity-help', '?');
+    helpEl.tabIndex = 0;
+    helpEl.setAttribute('role', 'button');
+    helpEl.setAttribute('aria-label', '成就稀有度判定说明');
+    var helpPop = h('span', 'tp-rarity-help-pop');
+    var helpCard = h('span', 'tp-rarity-help-card');
+    helpCard.appendChild(h('b', null, '按当前游戏的全球玩家「成就解锁率」分配「成就稀有度」'));
+    [
+      '开启「按排名判定」时：数值作为比例，传说 = 最稀有前 X%，稀有 = 排除传说后剩余成就的最稀有前 Y%（按当前成就总数计算）',
+      '关闭「按排名判定」时：低于「传说条件」为传说，低于「稀有条件」为稀有（0%-100%，支持小数，如 3.5%）',
+      '同解锁率视为同一档；圆满通关占用 1 个传说名额'
+    ].forEach(function (line) {
+      helpCard.appendChild(h('span', 'tp-help-line', line));
+    });
+    helpPop.appendChild(helpCard);
+    helpEl.appendChild(helpPop);
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(helpEl);
+    head.appendChild(titleWrap);
     head.appendChild(h('span', 'tp-rarity-sub', '解锁率从高到低 →　最后一枚解锁的成就是圆满通关（与解锁率无关）'));
     wrap.appendChild(head);
 
@@ -564,7 +591,8 @@
     function condBox(labelText, cls, value, tip) {
       var box = h('label', 'tp-cond ' + cls);
       box.title = tip;
-      box.appendChild(h('span', null, labelText));
+      var lab = h('span', 'tp-cond-lab', labelText);
+      box.appendChild(lab);
       var input = document.createElement('input');
       input.type = 'number';
       input.className = 'num tp-input tp-rarity-in';
@@ -574,10 +602,25 @@
       input.value = String(value === undefined || value === null ? '' : value);
       box.appendChild(input);
       box.appendChild(h('span', 'tp-cond-unit', '%'));
-      return { box: box, input: input };
+      return { box: box, input: input, lab: lab };
     }
-    var rareCtl = condBox('稀有成就条件 <', 'nr', cfg.fields.rare_cond, '解锁率低于此值才进入稀有 / 传说；高于此值为普通成就');
-    var legendCtl = condBox('传说成就条件 <', 'rl', cfg.fields.legend_cond, '解锁率低于此值为传说成就；介于两个阈值之间为稀有成就');
+    var rareCtl = condBox('稀有成就条件 <', 'nr', cfg.fields.rare_cond, '');
+    var legendCtl = condBox('传说成就条件 <', 'rl', cfg.fields.legend_cond, '');
+    // 按排名判定：默认开启（与 SNH 主程序一致），放在「稀有成就比例」左侧
+    var rankOpt = h('label', 'tp-rank-opt');
+    rankOpt.title = '开启后按「成就总数比例排名」判定稀有度；关闭后按全球解锁率阈值判定';
+    var rankCb = document.createElement('input');
+    rankCb.type = 'checkbox';
+    rankCb.className = 'tp-rank-cb';
+    rankCb.checked = isRankModeOn(cfg);
+    rankCb.addEventListener('change', function () {
+      cfg.fields.rank_mode = rankCb.checked;
+      notifyDirty(cfg);
+      update();
+    });
+    rankOpt.appendChild(rankCb);
+    rankOpt.appendChild(h('span', null, '按排名判定'));
+    conds.appendChild(rankOpt);
     conds.appendChild(rareCtl.box);
     conds.appendChild(legendCtl.box);
     var resetCondBtn = h('button', 'tp-cond-reset');
@@ -603,20 +646,48 @@
     wrap.appendChild(warnEl);
 
     function update() {
+      var rankOn = isRankModeOn(cfg);
       var rare = clampRate(cfg.fields.rare_cond, 25);
       var legend = clampRate(cfg.fields.legend_cond, 10);
-      var wR = Math.max(0, rare - legend);
-      var wL = legend;
-      var wN = Math.max(0, 100 - wR - wL);
+      if (rankCb.checked !== rankOn) rankCb.checked = rankOn;
+      var wL, wR, wN;
+      if (rankOn) {
+        // 按排名判定：数值作为比例，传说 = 最稀有前 X%，稀有 = 排除传说后剩余成就的最稀有前 Y%
+        wL = legend;
+        wR = (100 - legend) * rare / 100;
+        wN = Math.max(0, 100 - wL - wR);
+        titleEl.textContent = '成就稀有度（按排名判定）';
+        rareCtl.lab.textContent = '稀有成就比例';
+        legendCtl.lab.textContent = '传说成就比例';
+        rareCtl.box.title = '按排名判定：排除传说成就后，剩余成就中解锁率最低的前此比例进入稀有（按当前成就总数计算）';
+        legendCtl.box.title = '按排名判定：全部成就中解锁率最低的前此比例进入传说（按当前成就总数计算）';
+        segNormal.title = '普通成就：未进入稀有 / 传说的其余成就';
+        segRare.title = '稀有成就：排除传说后，剩余成就中解锁率最低的前 ' + fmtRate(rare) + '%';
+        segLegend.title = '传说成就：全部成就中解锁率最低的前 ' + fmtRate(legend) + '%';
+        segComplete.title = '圆满通关：最后解锁的成就（与解锁率无关，占用 1 个传说名额）';
+        subNormal.textContent = '其余成就';
+        subRare.textContent = '其余最稀有前 ' + fmtRate(rare) + '%';
+        subLegend.textContent = '最稀有前 ' + fmtRate(legend) + '%';
+      } else {
+        wR = Math.max(0, rare - legend);
+        wL = legend;
+        wN = Math.max(0, 100 - wR - wL);
+        titleEl.textContent = '成就稀有度（按解锁率判定）';
+        rareCtl.lab.textContent = '稀有成就条件 <';
+        legendCtl.lab.textContent = '传说成就条件 <';
+        rareCtl.box.title = '解锁率低于此值才进入稀有 / 传说；高于此值为普通成就';
+        legendCtl.box.title = '解锁率低于此值为传说成就；介于两个阈值之间为稀有成就';
+        segNormal.title = '普通成就：解锁率 > ' + fmtRate(rare) + '%';
+        segRare.title = '稀有成就：' + fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%';
+        segLegend.title = '传说成就：解锁率 < ' + fmtRate(legend) + '%';
+        segComplete.title = '圆满通关：最后解锁的成就（与解锁率无关，占用对应稀有度区间的 1 个名额）';
+        subNormal.textContent = '解锁率 > ' + fmtRate(rare) + '%';
+        subRare.textContent = wR > 0 ? (fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%') : '无区间';
+        subLegend.textContent = '解锁率 < ' + fmtRate(legend) + '%';
+      }
       segNormal.style.width = wN + '%';
       segRare.style.width = wR + '%';
       segLegend.style.width = wL + '%';
-      segNormal.title = '普通成就：解锁率 > ' + fmtRate(rare) + '%';
-      segRare.title = '稀有成就：' + fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%';
-      segLegend.title = '传说成就：解锁率 < ' + fmtRate(legend) + '%';
-      subNormal.textContent = '解锁率 > ' + fmtRate(rare) + '%';
-      subRare.textContent = wR > 0 ? (fmtRate(legend) + '% < 解锁率 < ' + fmtRate(rare) + '%') : '无区间';
-      subLegend.textContent = '解锁率 < ' + fmtRate(legend) + '%';
       segNormal.classList.remove('empty');
       segRare.classList.remove('empty');
       segLegend.classList.remove('empty');
@@ -633,11 +704,16 @@
       var warnWasHidden = warnEl.hidden;
       warnEl.hidden = true;
       var warns = [];
-      if (rare <= legend) {
-        warns.push('稀有成就条件需大于传说成就条件，当前不会触发「稀有成就」通知。');
-      }
-      if (legend <= 0) {
-        warns.push('传说成就条件为 0%，不会触发「传说成就」通知；请提高该阈值。');
+      if (rankOn) {
+        if (legend <= 0) warns.push('传说成就比例为 0%，不会触发「传说成就」通知；请提高该比例。');
+        if (rare <= 0) warns.push('稀有成就比例为 0%，不会触发「稀有成就」通知；请提高该比例。');
+      } else {
+        if (rare <= legend) {
+          warns.push('稀有成就条件需大于传说成就条件，当前不会触发「稀有成就」通知。');
+        }
+        if (legend <= 0) {
+          warns.push('传说成就条件为 0%，不会触发「传说成就」通知；请提高该阈值。');
+        }
       }
       if (!list.length) {
         statEl.textContent = '尚未在「配置成就」中配置成就列表；配置后可在这里提示各稀有度通知是否会被触发。';
@@ -645,18 +721,53 @@
         statEl.textContent = '已配置 ' + list.length + ' 个成就（含「圆满通关」1 个），但缺少解锁率数据，无法检查各稀有度通知是否会被触发。';
       } else {
         var pN = 0, pR = 0, pL = 0;
-        var minP = pcts[0];
-        for (var k = 0; k < pcts.length; k++) {
-          if (pcts[k] > rare) pN++;
-          else if (pcts[k] < legend) pL++;
-          else pR++;
-          if (pcts[k] < minP) minP = pcts[k];
+        var cN = 0, cR = 0, cL = 0, cC = 1;
+        if (rankOn) {
+          // 与 SNH 主程序一致：传说名额 L = round(N×传说比例%)，正比例保底 1；
+          // 稀有 = 排除传说后剩余成就中 round((N-L)×稀有比例%)，正比例保底 1；同率同档
+          var sorted = pcts.slice().sort(function (a, b) { return a - b; });
+          var totalP = sorted.length;
+          var quotaL = 0, quotaR = 0;
+          if (legend > 0) {
+            quotaL = Math.round(totalP * legend / 100);
+            if (quotaL < 1) quotaL = 1;
+            if (quotaL > totalP) quotaL = totalP;
+          }
+          var remainP = totalP - quotaL;
+          if (remainP > 0 && rare > 0) {
+            quotaR = Math.round(remainP * rare / 100);
+            if (quotaR < 1) quotaR = 1;
+            if (quotaR > remainP) quotaR = remainP;
+          }
+          var lgBound = quotaL > 0 ? sorted[Math.min(quotaL - 1, totalP - 1)] : null;
+          var rrBound = quotaR > 0 ? sorted[Math.min(quotaL + quotaR - 1, totalP - 1)] : null;
+          var qN = 0, qR = 0, qL = 0;
+          for (var q = 0; q < pcts.length; q++) {
+            if (lgBound !== null && pcts[q] <= lgBound) qL++;
+            else if (rrBound !== null && pcts[q] <= rrBound) qR++;
+            else qN++;
+          }
+          pN = qN; pR = qR; pL = qL;
+          cN = qN; cR = qR; cL = qL;
+          // 最后一个解锁的成就触发「圆满通关」，占用其所在区间的 1 个名额
+          var minRank = sorted[0];
+          if (lgBound !== null && minRank <= lgBound) cL = Math.max(0, cL - 1);
+          else if (rrBound !== null && minRank <= rrBound) cR = Math.max(0, cR - 1);
+          else cN = Math.max(0, cN - 1);
+        } else {
+          var minP = pcts[0];
+          for (var k = 0; k < pcts.length; k++) {
+            if (pcts[k] > rare) pN++;
+            else if (pcts[k] < legend) pL++;
+            else pR++;
+            if (pcts[k] < minP) minP = pcts[k];
+          }
+          // 最后一个解锁的成就触发「圆满通关」，按最低解锁率占用并替换对应区间的 1 个名额
+          cN = pN; cR = pR; cL = pL;
+          if (minP > rare) cN = Math.max(0, cN - 1);
+          else if (minP < legend) cL = Math.max(0, cL - 1);
+          else cR = Math.max(0, cR - 1);
         }
-        // 最后一个解锁的成就触发「圆满通关」，按最低解锁率占用并替换对应区间的 1 个名额
-        var cN = pN, cR = pR, cL = pL, cC = 1;
-        if (minP > rare) cN = Math.max(0, cN - 1);
-        else if (minP < legend) cL = Math.max(0, cL - 1);
-        else cR = Math.max(0, cR - 1);
         statEl.appendChild(document.createTextNode('当前已配置 ' + list.length + ' 个成就' +
           (pcts.length < list.length ? '（' + pcts.length + ' 个有解锁率）' : '') + '：'));
         statEl.appendChild(h('span', 'tp-stat-item c-normal', '普通 ' + cN));
@@ -672,24 +783,38 @@
         segRare.classList.toggle('empty', cR === 0);
         segLegend.classList.toggle('empty', cL === 0);
 
-        if (rare > legend) {
-          if (pR === 0) {
-            warns.push('当前成就中没有解锁率在 ' + fmtRate(legend) + '% ~ ' + fmtRate(rare) + '% 的成就，不会触发「稀有成就」通知；可适当调整阈值。');
-          } else if (cR === 0) {
-            warns.push('当前稀有区间内只有最后解锁的那一个成就，它会计入「圆满通关」，因此不会触发「稀有成就」通知；可适当调整阈值。');
+        if (rankOn) {
+          if (legend > 0 && cL === 0) {
+            warns.push('按排名判定下，当前传说区间只有最后解锁的那一个成就，它会计入「圆满通关」，因此不会触发「传说成就」通知；可适当提高传说比例。');
           }
-        }
-        if (legend > 0) {
-          if (pL === 0) {
-            warns.push('当前成就中没有解锁率低于 ' + fmtRate(legend) + '% 的成就，不会触发「传说成就」通知；可适当提高传说阈值。');
-          } else if (cL === 0) {
-            warns.push('当前解锁率低于 ' + fmtRate(legend) + '% 的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「传说成就」通知；可适当提高传说阈值。');
+          if (rare > 0 && cR === 0) {
+            warns.push('按排名判定下，当前稀有区间只有最后解锁的那一个成就，它会计入「圆满通关」，因此不会触发「稀有成就」通知；可适当提高稀有比例。');
           }
-        }
-        if (pN === 0) {
-          warns.push('当前成就解锁率都没有高于普通阈值，不会触发「普通成就」通知；可适当提高稀有阈值。');
-        } else if (cN === 0) {
-          warns.push('当前高于普通阈值的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「普通成就」通知。');
+          if (pN === 0) {
+            warns.push('按当前比例所有成就都会进入稀有 / 传说，不会触发「普通成就」通知；可适当降低稀有 / 传说比例。');
+          } else if (cN === 0) {
+            warns.push('当前普通区间的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「普通成就」通知。');
+          }
+        } else {
+          if (rare > legend) {
+            if (pR === 0) {
+              warns.push('当前成就中没有解锁率在 ' + fmtRate(legend) + '% ~ ' + fmtRate(rare) + '% 的成就，不会触发「稀有成就」通知；可适当调整阈值。');
+            } else if (cR === 0) {
+              warns.push('当前稀有区间内只有最后解锁的那一个成就，它会计入「圆满通关」，因此不会触发「稀有成就」通知；可适当调整阈值。');
+            }
+          }
+          if (legend > 0) {
+            if (pL === 0) {
+              warns.push('当前成就中没有解锁率低于 ' + fmtRate(legend) + '% 的成就，不会触发「传说成就」通知；可适当提高传说阈值。');
+            } else if (cL === 0) {
+              warns.push('当前解锁率低于 ' + fmtRate(legend) + '% 的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「传说成就」通知；可适当提高传说阈值。');
+            }
+          }
+          if (pN === 0) {
+            warns.push('当前成就解锁率都没有高于普通阈值，不会触发「普通成就」通知；可适当提高稀有阈值。');
+          } else if (cN === 0) {
+            warns.push('当前高于普通阈值的成就只有最后解锁的那一个，它会计入「圆满通关」，因此不会触发「普通成就」通知。');
+          }
         }
         if (pcts.length < list.length) {
           warns.push('有 ' + (list.length - pcts.length) + ' 个成就缺少解锁率数据，统计结果可能不完整。');
@@ -721,10 +846,12 @@
     function onCondChange(which) {
       var rare = clampRate(cfg.fields.rare_cond, 25);
       var legend = clampRate(cfg.fields.legend_cond, 10);
-      if (which === 'rare') {
-        if (legend > rare) legend = rare;
-      } else {
-        if (rare < legend) rare = legend;
+      if (!isRankModeOn(cfg)) {
+        if (which === 'rare') {
+          if (legend > rare) legend = rare;
+        } else {
+          if (rare < legend) rare = legend;
+        }
       }
       cfg.fields.rare_cond = rare;
       cfg.fields.legend_cond = legend;
@@ -965,7 +1092,7 @@
     if (pack.type === 'achievement') {
       var rare = clampRate(cfg.fields.rare_cond, 25);
       var legend = clampRate(cfg.fields.legend_cond, 10);
-      if (rare < legend) rare = legend;
+      if (!isRankModeOn(cfg) && rare < legend) rare = legend;
       cfg.fields.rare_cond = rare;
       cfg.fields.legend_cond = legend;
       if (currentRarityWarns.length) {

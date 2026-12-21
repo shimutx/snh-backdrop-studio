@@ -15,7 +15,20 @@
   var autosaveTimer = 0;
   var rafId = 0;
   var LS_KEY = 'snh_backdrop_studio_v2';
+  var AUTOSAVE_DELAY = 350;
+  var LS_MAX_CHARS = 3500000;
+  var IDB_NAME = 'snh_backdrop_studio';
+  var IDB_STORE = 'autosave';
+  var IDB_KEY = 'project';
   var wheelEditTimer = 0;
+
+  // 所有通过 beginEdit / endEdit 完成的图层修改都自动暂存，兜底覆盖各个操作入口
+  var baseEndEdit = M.endEdit;
+  M.endEdit = function () {
+    var changed = baseEndEdit.apply(M, arguments);
+    if (changed) autosave();
+    return changed;
+  };
   var aspectLock = true;   // 缩放锁：开启时拖动缩放手柄与输入 W/H 都保持等比
   var slotNameSync = true; // 组内图片：名称与导出文件名是否联动
   try {
@@ -422,6 +435,7 @@
     refreshProps();
     if (M.state.view.fit) fitView();
     else R.paint();
+    autosave();
   }
 
   /* ---------- 组内图片增删改 ---------- */
@@ -524,6 +538,7 @@
     refreshLayers();
     refreshProps();
     R.paint();
+    autosave();
   }
 
   /* Ctrl 点击：增减单个图层选择 */
@@ -539,6 +554,7 @@
     refreshLayers();
     refreshProps();
     R.paint();
+    autosave();
   }
 
   function layerDisplayOrder() {
@@ -570,6 +586,7 @@
     refreshLayers();
     refreshProps();
     R.paint();
+    autosave();
   }
 
   function toggleLock(L) {
@@ -4126,7 +4143,7 @@
     projectName = next;
     refreshProjectName();
     if (changed) {
-      autosave();
+      flushAutosave();
       toast('工程已重命名为「' + projectName + '」');
     }
     return changed;
@@ -4201,13 +4218,22 @@
       version: 1,
       name: projectName,
       templateId: M.state.templateId,
+      activeSlotId: M.state.activeSlotId || '',
+      activeLayerId: M.state.activeLayerId || '',
+      selectedLayerIds: (M.state.selectedLayerIds || []).slice(),
       docs: M.state.docs,
       images: images,
       achievements: M.state.achievements,
       themepack: (SNH.themepack && SNH.themepack.getSaved) ? SNH.themepack.getSaved() : {},
+      noticeOpts: {
+        withText: noticeOpts.withText !== false,
+        scale44: noticeOpts.scale44 !== false,
+        edge: noticeOpts.edge !== false
+      },
       view: {
         guides: !!M.state.view.guides,
-        preview: !!M.state.view.preview
+        preview: !!M.state.view.preview,
+        tool: M.state.tool === 'gradient' ? 'gradient' : 'move'
       }
     };
   }
@@ -4240,16 +4266,41 @@
       var savedView = (data.view && typeof data.view === 'object') ? data.view : {};
       M.state.view.guides = typeof savedView.guides === 'boolean' ? savedView.guides : true;
       M.state.view.preview = typeof savedView.preview === 'boolean' ? savedView.preview : false;
+      if (data.noticeOpts && typeof data.noticeOpts === 'object') {
+        noticeOpts.withText = data.noticeOpts.withText !== false;
+        noticeOpts.scale44 = data.noticeOpts.scale44 !== false;
+        noticeOpts.edge = data.noticeOpts.edge !== false;
+      } else {
+        noticeOpts.withText = true;
+        noticeOpts.scale44 = true;
+        noticeOpts.edge = true;
+      }
       M.state.templateId = data.templateId || 'achievement';
       M.ensureDoc(M.state.templateId);
       M.state.activeSlotId = null;
+      if (typeof data.activeSlotId === 'string' && data.activeSlotId) {
+        var tdocA = M.doc();
+        for (var asi = 0; asi < tdocA.slots.length; asi++) {
+          if (tdocA.slots[asi].id === data.activeSlotId) {
+            M.state.activeSlotId = data.activeSlotId;
+            break;
+          }
+        }
+      }
       focusLayer(null);
+      if (typeof data.activeLayerId === 'string' && data.activeLayerId) focusLayer(data.activeLayerId);
+      if (Array.isArray(data.selectedLayerIds) && data.selectedLayerIds.length) {
+        M.state.selectedLayerIds = data.selectedLayerIds.slice();
+        if (!data.activeLayerId) M.state.activeLayerId = data.selectedLayerIds[data.selectedLayerIds.length - 1];
+      }
       M.repairSelection();
       M.resetHistory();
       R.invalidate();
+      setTool(savedView.tool === 'gradient' ? 'gradient' : 'move', true);
       fitView();
       refreshAll();
       refreshProjectName();
+      autosave();
       if (!quiet) toast('工程已载入');
     });
   }
@@ -4273,18 +4324,97 @@
     fr.readAsText(file);
   }
 
+  /* ---------- 自动暂存：localStorage（小工程）+ IndexedDB（完整工程，避免大图丢失） ---------- */
+  function openAutosaveDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB 不可用')); return; }
+      var rq;
+      try { rq = window.indexedDB.open(IDB_NAME, 1); } catch (e) { reject(e); return; }
+      rq.onupgradeneeded = function () {
+        var db = rq.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      rq.onsuccess = function () { resolve(rq.result); };
+      rq.onerror = function () { reject(rq.error || new Error('IndexedDB 打开失败')); };
+    });
+  }
+
+  function idbAutosavePut(json) {
+    openAutosaveDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(json, IDB_KEY);
+        tx.oncomplete = function () { db.close(); resolve(true); };
+        tx.onerror = function () { db.close(); resolve(false); };
+        tx.onabort = function () { db.close(); resolve(false); };
+      });
+    }).catch(function () { /* 忽略 IndexedDB 异常 */ });
+  }
+
+  function idbAutosaveGet() {
+    return openAutosaveDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, 'readonly');
+        var rq = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        rq.onsuccess = function () { db.close(); resolve(rq.result || null); };
+        rq.onerror = function () { db.close(); resolve(null); };
+      });
+    }).catch(function () { return null; });
+  }
+
+  function idbAutosaveClear() {
+    openAutosaveDb().then(function (db) {
+      var tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(IDB_KEY);
+      tx.oncomplete = function () { db.close(); };
+      tx.onerror = function () { db.close(); };
+    }).catch(function () {});
+  }
+
+  function saveAutosaveNow() {
+    var data;
+    try { data = collectProject(); } catch (e) { return; }
+    data.savedAt = Date.now();
+    var json;
+    try { json = JSON.stringify(data); } catch (e) { return; }
+    if (json.length <= LS_MAX_CHARS) {
+      try { localStorage.setItem(LS_KEY, json); } catch (e) { /* 配额不足时依赖 IndexedDB */ }
+    }
+    idbAutosavePut(json);
+  }
+
   function autosave() {
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(function () {
-      try {
-        var data = collectProject();
-        var images = data.images;
-        var total = 0;
-        Object.keys(images).forEach(function (id) { total += images[id].src.length; });
-        if (total > 3.4e6) return;
-        localStorage.setItem(LS_KEY, JSON.stringify(data));
-      } catch (e) { /* 超配额时静默放弃自动暂存 */ }
-    }, 1300);
+      autosaveTimer = 0;
+      saveAutosaveNow();
+    }, AUTOSAVE_DELAY);
+  }
+
+  function flushAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+    saveAutosaveNow();
+  }
+
+  function loadAutosaveData() {
+    var lsData = null;
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      if (raw) lsData = JSON.parse(raw);
+    } catch (e) { lsData = null; }
+    return idbAutosaveGet().then(function (idbJson) {
+      var idbData = null;
+      if (idbJson) {
+        try { idbData = JSON.parse(idbJson); } catch (e) { idbData = null; }
+      }
+      if (lsData && idbData) {
+        var tsLs = Number(lsData.savedAt) || 0;
+        var tsIdb = Number(idbData.savedAt) || 0;
+        return tsIdb > tsLs ? idbData : lsData;
+      }
+      return idbData || lsData || null;
+    });
   }
 
   /* ---------- 文字图层属性 ---------- */
@@ -4986,6 +5116,7 @@
     R.invalidate();
     fitView();
     refreshAll();
+    autosave();
   }
 
   /* 重置工程：清空当前内容与自动暂存，恢复到初始状态 */
@@ -4993,7 +5124,9 @@
     var ok = window.confirm('重置工程会清空当前所有图片与图层，并清除自动暂存，恢复到初始状态。\n已另存的工程文件不受影响。确定继续？');
     if (!ok) return;
     clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
     try { localStorage.removeItem(LS_KEY); } catch (e) { /* 忽略 */ }
+    idbAutosaveClear();
     startFresh();
     toast('已重置到初始状态');
   }
@@ -5983,13 +6116,16 @@
     document.getElementById('ntWithText').addEventListener('change', function () {
       noticeOpts.withText = this.checked;
       drawNoticeThumbs();
+      autosave();
     });
     document.getElementById('ntScale44').addEventListener('change', function () {
       noticeOpts.scale44 = this.checked;
+      autosave();
     });
     document.getElementById('ntEdge').addEventListener('change', function () {
       noticeOpts.edge = this.checked;
       drawNoticeThumbs();
+      autosave();
     });
     document.getElementById('noticeModal').addEventListener('click', function (e) {
       if (e.target === this) closeNoticePicker();
@@ -5997,7 +6133,9 @@
 
   }
 
-  function setTool(t) {
+  function setTool(t, quiet) {
+    t = t === 'gradient' ? 'gradient' : 'move';
+    var changed = M.state.tool !== t;
     M.state.tool = t;
     var tools = els.stage.querySelectorAll('.tool');
     for (var i = 0; i < tools.length; i++) {
@@ -6005,6 +6143,7 @@
     }
     els.view.style.cursor = '';
     els.view.classList.toggle('grad', t === 'gradient');
+    if (changed && !quiet) autosave();
   }
 
   function bindStage() {
@@ -6333,6 +6472,9 @@
     if (SNH.themepack && SNH.themepack.setSaved) SNH.themepack.setSaved(null);
     M.state.view.guides = true;
     M.state.view.preview = false;
+    noticeOpts.withText = true;
+    noticeOpts.scale44 = true;
+    noticeOpts.edge = true;
     M.state.docs = {};
     M.state.images = {};
     M.state.achievements = M.defaultAchievements();
@@ -6343,6 +6485,7 @@
     M.repairSelection();
     M.resetHistory();
     R.invalidate();
+    setTool('move', true);
     fitView();
     refreshAll();
     refreshProjectName();
@@ -6356,28 +6499,30 @@
     bindStage();
     bindKeys();
 
-    var raw = null;
-    try { raw = localStorage.getItem(LS_KEY); } catch (e) { raw = null; }
-
-    if (raw) {
-      try {
-        var data = JSON.parse(raw);
-        applyProject(data, true).then(function () {
-          toast('已恢复上次编辑的内容');
-        }).catch(startFresh);
-      } catch (e) {
+    loadAutosaveData().then(function (data) {
+      if (!data) {
         startFresh();
+        return;
       }
-    } else {
-      startFresh();
-    }
+      return applyProject(data, true).then(function () {
+        toast('已恢复上次编辑的内容');
+      });
+    }).catch(startFresh);
 
     window.addEventListener('resize', function () {
       if (M.state.view.fit) fitView();
       else R.paint();
     });
 
+    function flushBeforeLeave() {
+      if (autosaveTimer) flushAutosave();
+    }
+    window.addEventListener('pagehide', flushBeforeLeave);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') flushBeforeLeave();
+    });
     window.addEventListener('beforeunload', function (e) {
+      flushBeforeLeave();
       var hasArt = Object.keys(M.state.docs).some(function (id) {
         return (M.state.docs[id].slots || []).some(function (s) { return s.layers.length > 0; });
       });

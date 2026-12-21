@@ -1369,7 +1369,18 @@ body.eyedrop-active * { cursor: crosshair !important; }
 /* 成就稀有度可视化设置（配色取自游戏内稀有度标识） */
 .tp-rarity { margin-top: 10px; padding: 9px 10px 10px; background: #0f131a; border: 1px solid var(--line-soft); border-radius: 8px; }
 .tp-rarity-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.tp-rarity-titlewrap { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .tp-rarity-title { font-size: 12px; font-weight: 600; color: #cfd8e8; }
+.tp-rarity-help { position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; background: #273142; color: #9fc4ff; font-size: 10px; font-weight: 700; line-height: 1; cursor: help; outline: none; }
+.tp-rarity-help:hover, .tp-rarity-help:focus { background: #33435c; color: #d6e6ff; }
+.tp-rarity-help-pop { display: none; position: absolute; left: -10px; top: 100%; padding-top: 6px; z-index: 40; width: 350px; max-width: 64vw; text-align: left; white-space: normal; }
+.tp-rarity-help:hover .tp-rarity-help-pop, .tp-rarity-help:focus .tp-rarity-help-pop, .tp-rarity-help:focus-within .tp-rarity-help-pop { display: block; }
+.tp-rarity-help-card { display: block; padding: 9px 11px; border-radius: 8px; background: #141a24; border: 1px solid #34435c; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); color: #cfd8e8; font-size: 11.5px; font-weight: 400; line-height: 1.6; }
+.tp-rarity-help-card b { display: block; margin-bottom: 3px; color: #eef3fb; font-weight: 600; }
+.tp-rarity-help-pop .tp-help-line { display: block; }
+.tp-rank-opt { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 6px; font-size: 11.5px; color: var(--dim); background: #141922; border: 1px solid #262e3c; white-space: nowrap; cursor: pointer; user-select: none; }
+.tp-rank-opt:hover { border-color: #3a465c; color: var(--txt); }
+.tp-rank-opt input { margin: 0; accent-color: #5b9dff; cursor: pointer; }
 .tp-rarity-sub { font-size: 11px; color: var(--mute); }
 .tp-rarity-bar { display: flex; height: 42px; border: 1px solid #2a3140; border-radius: 7px; overflow: hidden; background: #0a0d12; }
 .tp-rarity-track { display: flex; flex: 1 1 auto; min-width: 0; }
