@@ -6521,16 +6521,8 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') flushBeforeLeave();
     });
-    window.addEventListener('beforeunload', function (e) {
-      flushBeforeLeave();
-      var hasArt = Object.keys(M.state.docs).some(function (id) {
-        return (M.state.docs[id].slots || []).some(function (s) { return s.layers.length > 0; });
-      });
-      if (hasArt) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    });
+    // 所有操作均已自动暂存，关闭 / 刷新页面时直接静默补齐暂存，不再弹出离开确认
+    window.addEventListener('beforeunload', flushBeforeLeave);
   }
 
   SNH.ui = {
