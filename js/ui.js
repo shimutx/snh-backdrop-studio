@@ -1455,7 +1455,10 @@
     var slot = M.slot();
     var doc = M.canvasDoc(slot, M.doc());
     if (!doc) return;
-    var snap = slot ? R.compose(slot, doc, true) : null;
+    // 开启「预览通知」时，画面上的文字与图标也属于可见内容，吸管快照需一并绘制才能取到它们的颜色
+    var snap = slot
+      ? (M.state.view.preview ? R.buildNotice(M.doc(), slot, null) : R.compose(slot, doc, true))
+      : null;
     if (!snap) {
       snap = document.createElement('canvas');
       snap.width = doc.w;
@@ -2984,7 +2987,7 @@
       }
     ]));
 
-    b.body.appendChild(hint('主色决定边框颜色（虹彩以主色为起始色相绕一圈展开），辅色用于双线 / 渐变 / 霓虹 / 宝石等装饰。在画布上点边框线即可选中，拖动四角或边中点可调整大小；改完大小后点「居中图标」重新对齐。贴合图标的边框在导出背景时会自动向内补画 2px（藏在图标下方），覆盖 100%~200% 系统缩放的取整偏移，避免实机漏光。'));
+    b.body.appendChild(hint('主色决定边框颜色（虹彩 / 极光 / 幻彩 / 霞光以主色为基色展开多色渐变），辅色用于双线 / 渐变 / 霓虹 / 流光 / 幻彩 / 霞光等装饰。在画布上点边框线即可选中，拖动四角或边中点可调整大小；改完大小后点「居中图标」重新对齐。贴合图标的边框在导出背景时会自动向内补画 2px（藏在图标下方），覆盖 100%~200% 系统缩放的取整偏移，避免实机漏光。'));
     host.appendChild(b.root);
   }
 
@@ -4720,58 +4723,90 @@
     autosave();
   }
 
-  /* 图层复制 / 粘贴：剪贴板只存图层数据，可跨「组内图片」甚至跨模板互通 */
-  var layerClip = null;
+  /* 图层复制 / 粘贴：剪贴板存图层数据（支持多选一起复制），可跨「组内图片」甚至跨模板互通 */
+  var layerClip = [];
 
   function copyLayer() {
-    var L = M.layer();
-    if (!L) {
+    var selected = M.selectedLayers();
+    if (!selected.length) {
+      var active = M.layer();
+      if (active) selected = [active];
+    }
+    if (!selected.length) {
       toast('先选中一个图层再复制', 'err');
       return;
     }
-    layerClip = JSON.parse(JSON.stringify(L));
-    toast('已复制' + KIND[L.type] + '图层的全部数据');
+    layerClip = JSON.parse(JSON.stringify(selected));
+    toast(selected.length > 1
+      ? ('已复制选中的 ' + selected.length + ' 个图层的全部数据')
+      : ('已复制' + KIND[selected[0].type] + '图层的全部数据'));
   }
 
   function pasteLayer(ontoSameType) {
-    if (!layerClip) {
+    if (!layerClip || !layerClip.length) {
       toast('剪贴板是空的，先用 Ctrl+C 复制图层', 'err');
       return;
     }
     var slot = M.slot();
     if (!slot) return;
     var doc = M.canvasDoc(slot, M.doc());
-    var data = JSON.parse(JSON.stringify(layerClip));
-    if (data.type === 'image' && !M.imgOf(data.srcId)) {
-      toast('这张图片的数据已丢失，请重新导入', 'err');
-      return;
-    }
-    fitToDoc(data, doc);
-
-    // Ctrl+Shift+V：选中了同类图层时，直接把数据覆盖过去（不新增图层）
-    var cur = M.layer();
-    if (ontoSameType && cur && cur.type === data.type) {
-      M.beginEdit();
-      Object.keys(data).forEach(function (k) {
-        if (k === 'id' || k === 'name' || k === 'visible') return;
-        cur[k] = data[k];
-      });
-      M.endEdit();
-      R.invalidate();
-      refreshLayers();
-      refreshThumbs();
-      refreshProps();
-      R.paint();
-      autosave();
-      toast('已把数据粘贴到「' + (cur.name || KIND[cur.type]) + '」');
-      return;
+    var items = JSON.parse(JSON.stringify(layerClip));
+    for (var vi = 0; vi < items.length; vi++) {
+      if (items[vi].type === 'image' && !M.imgOf(items[vi].srcId)) {
+        toast('这张图片的数据已丢失，请重新导入', 'err');
+        return;
+      }
     }
 
-    // Ctrl+V（或没有同类图层可覆盖）→ 新建一个同样的图层
-    data.id = M.uid('ly');
+    // Ctrl+Shift+V：把复制的数据依次覆盖到选中的同类图层（支持多选，不新增图层）
+    if (ontoSameType) {
+      var targets = M.selectedLayers();
+      if (!targets.length && M.layer()) targets = [M.layer()];
+      var used = {};
+      var pairs = [];
+      for (var ti = 0; ti < targets.length; ti++) {
+        for (var ci = 0; ci < items.length; ci++) {
+          if (!used[ci] && items[ci].type === targets[ti].type) {
+            used[ci] = true;
+            pairs.push({ target: targets[ti], data: items[ci] });
+            break;
+          }
+        }
+      }
+      if (pairs.length) {
+        M.beginEdit();
+        pairs.forEach(function (p) {
+          fitToDoc(p.data, doc);
+          Object.keys(p.data).forEach(function (k) {
+            if (k === 'id' || k === 'name' || k === 'visible') return;
+            p.target[k] = p.data[k];
+          });
+        });
+        M.endEdit();
+        R.invalidate();
+        refreshLayers();
+        refreshThumbs();
+        refreshProps();
+        R.paint();
+        autosave();
+        toast(pairs.length > 1
+          ? ('已把数据粘贴到选中的 ' + pairs.length + ' 个图层')
+          : ('已把数据粘贴到「' + (pairs[0].target.name || KIND[pairs[0].target.type]) + '」'));
+        return;
+      }
+    }
+
+    // Ctrl+V（或没有同类图层可覆盖）→ 一次新建全部复制的图层
     M.beginEdit();
-    slot.layers.push(data);
-    focusLayer(data.id);
+    var newIds = [];
+    items.forEach(function (data) {
+      fitToDoc(data, doc);
+      data.id = M.uid('ly');
+      slot.layers.push(data);
+      newIds.push(data.id);
+    });
+    focusLayer(newIds[newIds.length - 1]);
+    M.state.selectedLayerIds = newIds;
     M.endEdit();
     R.invalidate();
     refreshLayers();
@@ -4779,7 +4814,9 @@
     refreshProps();
     R.paint();
     autosave();
-    toast('已粘贴为「' + (slot.label || '当前图片') + '」中的新图层');
+    toast(items.length > 1
+      ? ('已粘贴 ' + items.length + ' 个图层到「' + (slot.label || '当前图片') + '」')
+      : ('已粘贴为「' + (slot.label || '当前图片') + '」中的新图层'));
   }
 
   /* 跨模板时画布尺寸不同，避免粘完看不见 */

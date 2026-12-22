@@ -951,15 +951,38 @@
     syncSwitch();
 
     var descRow = h('div', 'tp-field');
-    descRow.appendChild(h('label', 'tp-label', '主题简介（description）'));
+    var descHead = h('div', 'tp-desc-head');
+    descHead.appendChild(h('label', 'tp-label', '主题简介（description）'));
+    var quickDescBtn = h('button', 'mini tp-quick-desc', '工程名填入简介');
+    quickDescBtn.type = 'button';
+    quickDescBtn.disabled = !!projIsDefault;
+    quickDescBtn.title = projIsDefault
+      ? '请先在顶栏双击工程名称完成命名'
+      : '填入「《' + projName + '》' + pack.short + '主题 / 作者：」';
+    descHead.appendChild(quickDescBtn);
+    descRow.appendChild(descHead);
     var ta = document.createElement('textarea');
     ta.className = 'text tp-desc';
     ta.rows = 2;
-    ta.placeholder = '可填写主题说明、作者署名等，支持 \\n 换行';
+    ta.placeholder = '可填写主题说明、作者署名等，支持换行。';
     ta.value = cfg.description || '';
     ta.addEventListener('input', function () {
       cfg.description = ta.value;
       notifyDirty(cfg);
+    });
+    quickDescBtn.addEventListener('click', function () {
+      var pn = (SNH.ui && SNH.ui.getProjectName) ? SNH.ui.getProjectName() : '';
+      var isDef = (SNH.ui && SNH.ui.isDefaultProjectName) ? SNH.ui.isDefaultProjectName() : !pn;
+      if (isDef || !pn) {
+        toast('请先在顶栏双击工程名称完成命名', 'err');
+        return;
+      }
+      var text = '《' + pn + '》' + pack.short + '主题\n作者：';
+      ta.value = text;
+      cfg.description = text;
+      notifyDirty(cfg);
+      ta.focus();
+      ta.setSelectionRange(text.length, text.length);
     });
     descRow.appendChild(ta);
     top.appendChild(descRow);
@@ -1127,7 +1150,8 @@
       var obj = {
         template: 1,
         type: pack.type,
-        description: String(cfg.description || ''),
+        // SNH 主程序按字面 \n 占位识别换行，打包时把真实回车换行转换为 \n
+        description: String(cfg.description || '').replace(/\r\n?|\n/g, '\\n'),
         fields: collectFields(pack, cfg, bgNames)
       };
       var jsonBytes = new TextEncoder().encode(JSON.stringify(obj, null, 2));
