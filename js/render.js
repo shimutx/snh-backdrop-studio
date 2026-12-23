@@ -2175,11 +2175,9 @@
         var gs = box.h;
         var grec = previewGlyphRec(item.glyph);
         if (grec && grec.loaded && grec.el && grec.el.naturalWidth) {
-          // 使用主程序原图（奖杯 / 铃铛），更接近实机通知的标题图标效果；
-          // 奖杯原图顶部有透明留白，视觉上略偏下，上移 3 画布像素后仍完全在参考线内
-          var gTop = cy - gs / 2;
-          if (item.glyph === 'trophy') gTop -= 3;
-          ctx.drawImage(grec.el, x, gTop, gs, gs);
+          // 使用主程序原图（奖杯 / 铃铛），并让原图内容与标题行 / 衬底垂直居中
+          // （奖杯原图上下透明留白不对称，按图像中心对齐后视觉上正好居中）
+          ctx.drawImage(grec.el, x, cy - gs / 2, gs, gs);
         } else {
           drawGlyph(ctx, item.glyph, x, cy - gs / 2, gs, color);
         }
