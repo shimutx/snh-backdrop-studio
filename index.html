@@ -119,6 +119,72 @@
   <div class="dropzone" id="dropzone"><div class="dropzone-inner">松开鼠标导入图片</div></div>
   <div class="toast" id="toast"></div>
 
+  <div class="modal-mask" id="customFrameModal" hidden>
+    <div class="modal modal-cf">
+      <header class="modal-head">
+        <div class="modal-title">自定义素材边框<span class="ver-chip">SVG / 图片</span></div>
+        <button class="modal-x" id="cfClose" title="关闭 (Esc)">×</button>
+      </header>
+      <div class="modal-body">
+        <p class="about-intro">为四角、四边以及可选中饰分别指定 SVG / 图片：可粘贴链接加载、上传本地文件，或把图片拖进卡片。素材会写入工程图片库，随自动暂存、工程文件和主题包导出保存。</p>
+        <div class="cf-toolbar">
+          <button class="mini" id="cfImportBtn" title="从工程 JSON 文件载入边框配置">导入配置</button>
+          <button class="mini" id="cfExportBtn" title="把当前边框配置下载为 JSON 文件">导出配置</button>
+          <span class="vsep"></span>
+          <button class="mini" id="cfExample" title="一键填入博德之门3官网边框素材">载入例子</button>
+          <input type="file" id="cfFileJson" accept=".json,application/json" hidden />
+          <span class="cf-tip">链接支持 SVG / PNG / JPG / WebP / GIF</span>
+        </div>
+        <div class="cf-preview-tools">
+          <span class="cf-preview-label">实时预览</span>
+          <label class="cf-preview-bg">预览背景
+            <select id="cfPreviewBg">
+              <option value="dark">深色</option>
+              <option value="light">浅色</option>
+              <option value="checker">棋盘格</option>
+            </select>
+          </label>
+        </div>
+        <div class="cf-preview-box">
+          <canvas id="cfPreview" width="820" height="210"></canvas>
+        </div>
+        <div class="cf-section-title">四边中线</div>
+        <div class="cf-lines" id="cfLinesPanel">
+          <div class="cf-lines-head">
+            <label class="check"><input type="checkbox" id="cfLinesEnable" /> 启用四边中线</label>
+            <span class="cf-tip">在四边正中各生成一条直线，可手动衔接角饰线条；颜色默认取自四角素材</span>
+          </div>
+          <div class="cf-line-sides">
+            <label><input type="checkbox" id="cfLineTop" checked /> 上</label>
+            <label><input type="checkbox" id="cfLineBottom" checked /> 下</label>
+            <label><input type="checkbox" id="cfLineLeft" checked /> 左</label>
+            <label><input type="checkbox" id="cfLineRight" checked /> 右</label>
+          </div>
+          <div class="cf-line-grid">
+            <div class="cf-line-field"><span>粗细</span><input type="range" id="cfLineThicknessR" min="1" max="40" step="1" /><input type="number" id="cfLineThickness" min="1" max="40" step="1" /><em>px</em></div>
+            <div class="cf-line-field"><span>长短</span><input type="range" id="cfLineLengthR" min="20" max="4000" step="10" /><input type="number" id="cfLineLength" min="20" max="4000" step="10" /><em>px</em></div>
+            <div class="cf-line-field"><span>位置</span><input type="range" id="cfLineOffsetR" min="0" max="120" step="1" /><input type="number" id="cfLineOffset" min="0" max="120" step="1" /><em>px</em></div>
+          </div>
+          <div class="cf-line-color">
+            <label>颜色 <input type="color" id="cfLineColor" /></label>
+            <label class="check"><input type="checkbox" id="cfLineAutoColor" checked /> 自动取四角颜色</label>
+            <span class="cf-line-swatch" id="cfLineSwatch"></span>
+          </div>
+        </div>
+        <div class="cf-section-title">四角</div>
+        <div id="cfCornerSlots" class="cf-slots"></div>
+        <div class="cf-section-title">四边</div>
+        <div id="cfEdgeSlots" class="cf-slots"></div>
+        <div class="cf-section-title">中间装饰（可选）</div>
+        <div id="cfCenterSlots" class="cf-slots"></div>
+        <div class="cf-log" id="cfLog"></div>
+      </div>
+      <div class="cf-actions">
+        <button class="btn primary" id="cfDone">完成</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="outpaintModal" hidden>
     <div class="modal modal-sm">
       <header class="modal-head">

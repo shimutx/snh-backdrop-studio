@@ -290,11 +290,11 @@
       items: [
         '图层添加按钮改为四列布局，图片 / 通知图按钮用柔和底色区分',
         '边框移除「切角」并重新加入「底座」，底座造型更宽更扁，默认粗细 10 对齐原先 30 的体量；衬底新增切角、斜切、描边 3 种样式',
-        '氛围图层扩展至 18 种样式，新增气泡、花雨、闪电、镜头光晕、萤火、水光，并优化光雨可见度；支持拖动 / 方向键调整位置，光带 / 星轨 / 光雨支持角度调节',
-        '装饰图层扩展至 21 种样式，新增樱花角、枝叶角、竹影边、祥云角、盘龙角、星芒角、月牙边、雪花边、水晶角、羽翼角、徽章中饰',
-        '装饰新增「圆角适配」开关，边距接近 0 时自动贴合通知窗口 20px 圆角；左上 / 右上 / 左下 / 右下四个角饰可独立开关',
-        '预览通知标题图标改用 SNH 主程序原图的奖杯 / 铃铛图标',
-        '线条图层移除「珠链」，新增「光尘」'
+        '氛围图层扩展至 18 种样式，新增气泡、花雨、闪电、镜头光晕、萤火、水光、飘雪，优化光雨可见度并改为正角度默认；支持拖动 / 方向键调整位置，光带 / 星轨 / 光雨支持角度调节',
+        '装饰图层扩展至 21 种样式，新增樱花角、枝叶角、竹影边、祥云角、盘龙角、星芒角、月牙边、雪花边、水晶角、徽章中饰；新增「圆角适配」与四角独立开关',
+        '线条图层移除「珠链」「圆点」，新增「光尘」「萤火」',
+        '新增「自定义素材」装饰边框：支持四角 / 四边 / 可选中饰素材、实时预览与背景切换、四边中线，以及配置导入导出与示例',
+        '预览通知标题图标改用 SNH 主程序原图的奖杯 / 铃铛图标'
       ]
     },
     {
@@ -783,13 +783,13 @@
     ['glow', '发光'],
     ['neon', '霓虹'],
     ['star', '星饰'],
-    ['dots', '圆点'],
     ['ends', '端饰'],
     ['wave', '波浪'],
     ['hooks', '端钩'],
     ['fadeLeft', '左实右隐'],
     ['fadeRight', '右实左隐'],
     ['fadedash', '渐隐虚线'],
+    ['fireflies', '萤火'],
     ['sparkdust', '光尘'],
     ['rainbow', '虹彩']
   ];
@@ -930,8 +930,45 @@
     ['moon', '月牙边'],
     ['snow', '雪花边'],
     ['crystal', '水晶角'],
-    ['wings', '羽翼角']
+    ['custom', '自定义素材']
   ];
+
+  // 自定义素材边框默认参数
+  M.decoCustomLinesDefaults = function () {
+    return { enabled: false, top: true, bottom: true, left: true, right: true, thickness: 2, length: 200, offset: 0, color: '' };
+  };
+
+  M.decoCustomDefaults = function () {
+    return { cornerSize: 72, edgeThickness: 12, centerSize: 36, roles: {}, lines: M.decoCustomLinesDefaults() };
+  };
+
+  // 确保装饰图层拥有完整的自定义素材边框配置
+  M.ensureDecoCustom = function (L) {
+    if (!L.custom || typeof L.custom !== 'object') L.custom = M.decoCustomDefaults();
+    var c = L.custom;
+    if (!c.roles || typeof c.roles !== 'object') c.roles = {};
+    if (typeof c.cornerSize !== 'number' || !isFinite(c.cornerSize)) c.cornerSize = 72;
+    if (typeof c.edgeThickness !== 'number' || !isFinite(c.edgeThickness)) c.edgeThickness = 12;
+    if (typeof c.centerSize !== 'number' || !isFinite(c.centerSize)) c.centerSize = 36;
+    if (!c.lines || typeof c.lines !== 'object') c.lines = M.decoCustomLinesDefaults();
+    var ln = c.lines;
+    var ld = M.decoCustomLinesDefaults();
+    if (typeof ln.enabled !== 'boolean') ln.enabled = ld.enabled;
+    if (typeof ln.top !== 'boolean') ln.top = ld.top;
+    if (typeof ln.bottom !== 'boolean') ln.bottom = ld.bottom;
+    if (typeof ln.left !== 'boolean') ln.left = ld.left;
+    if (typeof ln.right !== 'boolean') ln.right = ld.right;
+    if (typeof ln.thickness !== 'number' || !isFinite(ln.thickness)) ln.thickness = ld.thickness;
+    if (typeof ln.length !== 'number' || !isFinite(ln.length)) ln.length = ld.length;
+    if (typeof ln.offset !== 'number' || !isFinite(ln.offset)) ln.offset = ld.offset;
+    if (typeof ln.color !== 'string') ln.color = '';
+    return c;
+  };
+
+  // 自定义素材槽位默认值
+  M.emptyDecoCustomRole = function () {
+    return { imgId: '', name: '', flipX: false, flipY: false, repeat: true };
+  };
 
   // 装饰角饰四角开关：返回 [左上, 右上, 左下, 右下] 的 0/1 状态，兼容旧值 4 / diag / diag2
   M.decoCornerState = function (c) {
@@ -960,7 +997,8 @@
       inset: 12,
       corners: '4',
       round: true,
-      glow: 6
+      glow: 6,
+      custom: M.decoCustomDefaults()
     };
     if (overrides) {
       for (var k in overrides) {
@@ -982,7 +1020,7 @@
     ['streaks', '星轨'],
     ['aurora', '极光'],
     ['nebula', '星云'],
-    ['ripple', '波纹'],
+    ['snowfall', '飘雪'],
     ['rain', '光雨'],
     ['bubbles', '气泡'],
     ['petals', '花雨'],
@@ -1016,6 +1054,8 @@
         if (Object.prototype.hasOwnProperty.call(overrides, k)) a[k] = overrides[k];
       }
     }
+    // 光雨默认角度为正数（78°），其他需要角度的样式保持 -32°
+    if (a.style === 'rain' && (a.angle === undefined || Number(a.angle) === -32)) a.angle = 78;
     return a;
   };
 

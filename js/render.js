@@ -1597,13 +1597,6 @@
       ctx.stroke();
     }
 
-    function dot(cx, r, color) {
-      ctx.beginPath();
-      ctx.arc(cx, y, Math.max(0.5, r), 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-
     if (style === 'gradient') {
       var gg = ctx.createLinearGradient(lx, 0, rx, 0);
       gg.addColorStop(0, hex);
@@ -1737,13 +1730,56 @@
       seg(lx, x - sgap, thick, hex);
       seg(x + sgap, rx, thick, hex);
       star4(ctx, x, y, sr, hex2, hex, Math.max(1, thick * 0.2));
-    } else if (style === 'dots') {
-      var dgap2 = Math.max(thick * 2.1, 7);
-      seg(lx, x - dgap2 * 1.5, thick, hex);
-      seg(x + dgap2 * 1.5, rx, thick, hex);
-      dot(x, Math.max(thick * 1.35, 3.2), hex2);
-      dot(x - dgap2, Math.max(thick * 0.68, 1.8), hex);
-      dot(x + dgap2, Math.max(thick * 0.68, 1.8), hex);
+    } else if (style === 'fireflies') {
+      // 萤火：朦胧主线 + 漂浮光球（径向柔光）+ 亮核 + 点缀微粒
+      var ffRnd = seededRand((Number(L.seed) || 7) + 53);
+      var ffHi = hex2 || '#fff7d6';
+      var ffGlow = ctx.createLinearGradient(lx, 0, rx, 0);
+      ffGlow.addColorStop(0, cssColor(hex, 0));
+      ffGlow.addColorStop(0.14, cssColor(hex, 0.55));
+      ffGlow.addColorStop(0.5, cssColor(hex, 0.85));
+      ffGlow.addColorStop(0.86, cssColor(hex, 0.55));
+      ffGlow.addColorStop(1, cssColor(hex, 0));
+      if (glow > 0) {
+        ctx.save();
+        ctx.shadowColor = hex;
+        ctx.shadowBlur = Math.max(4, glow * 2.2);
+        seg(lx, rx, Math.max(1, thick * 0.6), ffGlow);
+        ctx.restore();
+      }
+      seg(lx, rx, Math.max(1, thick * 0.4), ffGlow);
+      var ffCore = ctx.createLinearGradient(lx, 0, rx, 0);
+      ffCore.addColorStop(0, 'rgba(255,255,255,0)');
+      ffCore.addColorStop(0.5, 'rgba(255,255,255,.6)');
+      ffCore.addColorStop(1, 'rgba(255,255,255,0)');
+      seg(lx, rx, Math.max(0.8, thick * 0.18), ffCore);
+      var ffCount = Math.max(8, Math.min(24, Math.round(w / 40)));
+      for (var ffi = 0; ffi < ffCount; ffi++) {
+        var ffx = lx + (rx - lx) * ffRnd();
+        var ffy = y + (ffRnd() - 0.5) * Math.max(8, thick * 5.4);
+        var ffr = Math.max(2, thick * (0.8 + ffRnd() * 1.8));
+        var ffc = ffRnd() > 0.4 ? hex : ffHi;
+        var ffg = ctx.createRadialGradient(ffx, ffy, 0, ffx, ffy, ffr * 2.4);
+        ffg.addColorStop(0, cssColor(ffHi, 0.72));
+        ffg.addColorStop(0.28, cssColor(ffc, 0.5));
+        ffg.addColorStop(1, cssColor(ffc, 0));
+        ctx.fillStyle = ffg;
+        ctx.beginPath();
+        ctx.arc(ffx, ffy, ffr * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(ffx, ffy, Math.max(0.7, ffr * 0.36), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        ctx.fill();
+      }
+      for (var ffp = 0; ffp < 18; ffp++) {
+        var ffpx = lx + (rx - lx) * ffRnd();
+        var ffpy = y + (ffRnd() - 0.5) * Math.max(6, thick * 3.4);
+        ctx.beginPath();
+        ctx.arc(ffpx, ffpy, 0.5 + ffRnd() * Math.max(1, thick * 0.28), 0, Math.PI * 2);
+        ctx.fillStyle = cssColor(ffRnd() > 0.5 ? hex : ffHi, 0.2 + ffRnd() * 0.45);
+        ctx.fill();
+      }
     } else if (style === 'ends') {
       var er = Math.min(Math.max(thick * 1.5, 4), w * 0.2, 11);
       seg(lx + er * 1.25, rx - er * 1.25, thick, hex);
@@ -2800,27 +2836,6 @@
     ctx.restore();
   }
 
-  function decoWings(ctx, cx, cy, sx, sy, s, hex, hex2, lw, blur) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(sx, sy);
-    ctx.shadowColor = hex;
-    ctx.shadowBlur = blur;
-    ctx.lineCap = 'round';
-    for (var i = 0; i < 4; i++) {
-      var len = s * (1.0 - i * 0.16);
-      var startY = i * s * 0.11;
-      ctx.beginPath();
-      ctx.moveTo(s * 0.08, startY);
-      ctx.quadraticCurveTo(len * 0.55, startY - s * 0.22, len, startY + s * 0.18 + i * s * 0.06);
-      ctx.quadraticCurveTo(len * 0.55, startY + s * 0.18, s * 0.08, startY + s * 0.16);
-      ctx.strokeStyle = i % 2 === 0 ? hex : hex2;
-      ctx.lineWidth = Math.max(0.9, lw * (i === 0 ? 0.75 : 0.5));
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
   function decoEdgeDots(ctx, x1, y1, w1, h1, gap, r1, r2, hex, hex2, startOff) {
     var pts = [];
     var off = startOff || 0;
@@ -2867,6 +2882,270 @@
     }
   }
 
+  /* ---------- 自定义素材边框（网页 / 上传 SVG、图片拼装） ---------- */
+  function decoCustomRoleInfo(roles, roleId) {
+    var r = roles && roles[roleId];
+    if (!r || !r.imgId) return null;
+    var rec = M.imgOf(r.imgId);
+    if (!rec || !rec.el) return null;
+    var nw = rec.w || rec.el.naturalWidth || rec.el.width || 0;
+    var nh = rec.h || rec.el.naturalHeight || rec.el.height || 0;
+    if (!nw || !nh) return null;
+    return {
+      id: r.imgId,
+      img: rec.el, nw: nw, nh: nh,
+      flipX: !!r.flipX, flipY: !!r.flipY,
+      repeat: r.repeat !== false
+    };
+  }
+
+  function decoDrawImageTransformed(ctx, img, x, y, w, h, flipX, flipY) {
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+
+  function decoDrawCustomEdge(ctx, info, x, y, w, h, horizontal) {
+    if (!info || w <= 0 || h <= 0) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(info.flipX ? -1 : 1, info.flipY ? -1 : 1);
+    ctx.translate(-w / 2, -h / 2);
+    if (horizontal) {
+      if (info.repeat) {
+        var tw = h * (info.nw / info.nh);
+        if (!isFinite(tw) || tw <= 0) tw = h;
+        for (var px = 0; px < w; px += tw) ctx.drawImage(info.img, px, 0, tw + 0.6, h);
+      } else {
+        ctx.drawImage(info.img, 0, 0, w, h);
+      }
+    } else {
+      if (info.repeat) {
+        var lh = w * (info.nh / info.nw);
+        if (!isFinite(lh) || lh <= 0) lh = w;
+        for (var py = 0; py < h; py += lh) ctx.drawImage(info.img, 0, py, w, lh + 0.6);
+      } else {
+        ctx.drawImage(info.img, 0, 0, w, h);
+      }
+    }
+    ctx.restore();
+  }
+
+  var decoCustomCornerColorCache = {};
+
+  function decoCustomHex2(n) {
+    return ('0' + Math.max(0, Math.min(255, Math.round(n))).toString(16)).slice(-2);
+  }
+
+  // 从四角素材中提取主色，作为「四边中线」的默认颜色
+  function decoCustomCornerColor(roles) {
+    if (!roles) return '';
+    var ids = ['tl', 'tr', 'bl', 'br'];
+    var keys = [];
+    var recs = [];
+    for (var i = 0; i < ids.length; i++) {
+      var r = roles[ids[i]];
+      if (!r || !r.imgId) continue;
+      var rec = M.imgOf(r.imgId);
+      if (!rec || !rec.el) continue;
+      keys.push(ids[i] + ':' + r.imgId);
+      recs.push(rec);
+    }
+    if (!recs.length) return '';
+    var key = keys.join('|');
+    if (Object.prototype.hasOwnProperty.call(decoCustomCornerColorCache, key)) return decoCustomCornerColorCache[key];
+    var sumR = 0, sumG = 0, sumB = 0, sumW = 0;
+    for (var k = 0; k < recs.length; k++) {
+      try {
+        var cw = 40, ch = 40;
+        var cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        var c = cv.getContext('2d');
+        c.drawImage(recs[k].el, 0, 0, cw, ch);
+        var d = c.getImageData(0, 0, cw, ch).data;
+        for (var p = 0; p < d.length; p += 4) {
+          var a = d[p + 3];
+          if (a < 40) continue;
+          var w = a / 255;
+          sumR += d[p] * w;
+          sumG += d[p + 1] * w;
+          sumB += d[p + 2] * w;
+          sumW += w;
+        }
+      } catch (e) { /* 忽略无法读取的素材 */ }
+    }
+    var out = '';
+    if (sumW > 0.5) out = '#' + decoCustomHex2(sumR / sumW) + decoCustomHex2(sumG / sumW) + decoCustomHex2(sumB / sumW);
+    decoCustomCornerColorCache[key] = out;
+    return out;
+  }
+  R.decoCustomCornerColor = decoCustomCornerColor;
+
+  // 四边中线：在四边正中各画一条直线，颜色默认取自四角素材
+  function decoCustomDrawSideLines(ctx, lines, roles, x0, y0, x1, y1) {
+    if (!lines || lines.enabled !== true) return;
+    var thick = Math.max(1, Math.min(40, Number(lines.thickness) || 2));
+    var len = Math.max(10, Number(lines.length) || 200);
+    var offset = Math.max(0, Math.min(120, Number(lines.offset) || 0));
+    var color = typeof lines.color === 'string' ? lines.color.trim() : '';
+    if (!color) color = decoCustomCornerColor(roles) || '#d8b36a';
+    var fw = x1 - x0;
+    var fh = y1 - y0;
+    var cx = (x0 + x1) / 2;
+    var cy = (y0 + y1) / 2;
+    ctx.save();
+    ctx.fillStyle = color;
+    if (lines.top !== false) {
+      var tw = Math.min(len, fw);
+      ctx.fillRect(cx - tw / 2, y0 + offset, tw, thick);
+    }
+    if (lines.bottom !== false) {
+      var bw = Math.min(len, fw);
+      ctx.fillRect(cx - bw / 2, y1 - offset - thick, bw, thick);
+    }
+    if (lines.left !== false) {
+      var lh = Math.min(len, fh);
+      ctx.fillRect(x0 + offset, cy - lh / 2, thick, lh);
+    }
+    if (lines.right !== false) {
+      var rh = Math.min(len, fh);
+      ctx.fillRect(x1 - offset - thick, cy - rh / 2, thick, rh);
+    }
+    ctx.restore();
+  }
+
+  function drawDecoCustomFrame(ctx, L, W, H, winR, rawInset, roundAdapt, cornerState) {
+    var custom = L.custom && typeof L.custom === 'object' ? L.custom : {};
+    var roles = custom.roles && typeof custom.roles === 'object' ? custom.roles : {};
+    var cornerSize = Math.max(4, Math.min(260, Number(custom.cornerSize) || 72));
+    var edgeThick = Math.max(1, Math.min(90, Number(custom.edgeThickness) || 12));
+    var centerSize = Math.max(4, Math.min(220, Number(custom.centerSize) || 36));
+    // 圆角适配：边距接近 0 时自动内收，使边框与通知窗口圆角保持安全距离
+    var inset = roundAdapt ? Math.max(rawInset, Math.min(winR * 0.85, Math.max(edgeThick + 2, cornerSize * 0.14))) : rawInset;
+    var x0 = inset;
+    var y0 = inset;
+    var x1 = W - inset;
+    var y1 = H - inset;
+    var fw = x1 - x0;
+    var fh = y1 - y0;
+    if (fw <= 8 || fh <= 8) return;
+
+    var info = {};
+    var ids = ['tl', 'tr', 'bl', 'br', 'top', 'bottom', 'left', 'right', 'centerTop', 'centerBottom'];
+    for (var i = 0; i < ids.length; i++) info[ids[i]] = decoCustomRoleInfo(roles, ids[i]);
+
+    decoDrawCustomEdge(ctx, info.top, x0, y0, fw, edgeThick, true);
+    decoDrawCustomEdge(ctx, info.bottom, x0, y1 - edgeThick, fw, edgeThick, true);
+    decoDrawCustomEdge(ctx, info.left, x0, y0, edgeThick, fh, false);
+    decoDrawCustomEdge(ctx, info.right, x1 - edgeThick, y0, edgeThick, fh, false);
+    decoCustomDrawSideLines(ctx, custom.lines, roles, x0, y0, x1, y1);
+
+    var cornerDefs = [
+      { id: 'tl', x: x0, y: y0, right: false, bottom: false },
+      { id: 'tr', x: x1, y: y0, right: true, bottom: false },
+      { id: 'bl', x: x0, y: y1, right: false, bottom: true },
+      { id: 'br', x: x1, y: y1, right: true, bottom: true }
+    ];
+    for (var ci = 0; ci < cornerDefs.length; ci++) {
+      if (!cornerState[ci]) continue;
+      var cInfo = info[cornerDefs[ci].id];
+      if (!cInfo) continue;
+      var sc = Math.min(cornerSize / cInfo.nw, cornerSize / cInfo.nh);
+      var dw = cInfo.nw * sc;
+      var dh = cInfo.nh * sc;
+      var cx = cornerDefs[ci].right ? cornerDefs[ci].x - dw : cornerDefs[ci].x;
+      var cy = cornerDefs[ci].bottom ? cornerDefs[ci].y - dh : cornerDefs[ci].y;
+      decoDrawImageTransformed(ctx, cInfo.img, cx, cy, dw, dh, cInfo.flipX, cInfo.flipY);
+    }
+
+    // 可选顶部 / 底部中饰
+    var topInfo = info.centerTop;
+    if (topInfo) {
+      var tdw = centerSize * (topInfo.nw / topInfo.nh);
+      var tdh = centerSize;
+      var ty = y0 - tdh * 0.2;
+      if (ty < 0) ty = 0;
+      decoDrawImageTransformed(ctx, topInfo.img, W / 2 - tdw / 2, ty, tdw, tdh, topInfo.flipX, topInfo.flipY);
+    }
+    var botInfo = info.centerBottom;
+    if (botInfo) {
+      var bdw = centerSize * (botInfo.nw / botInfo.nh);
+      var bdh = centerSize;
+      var by = y1 - bdh * 0.78;
+      if (by + bdh > H) by = H - bdh;
+      decoDrawImageTransformed(ctx, botInfo.img, W / 2 - bdw / 2, by, bdw, bdh, botInfo.flipX, botInfo.flipY);
+    }
+  }
+
+  R.drawDecoCustomPreview = function (canvas, L, docW, docH, bgMode) {
+    if (!canvas || !L) return;
+    var W = Math.max(60, Number(docW) || 1368);
+    var H = Math.max(40, Number(docH) || 318);
+    var maxW = 820, maxH = 230;
+    var s = Math.min(maxW / W, maxH / H);
+    var cw = Math.max(60, Math.round(W * s));
+    var ch = Math.max(40, Math.round(H * s));
+    if (canvas.width !== cw) canvas.width = cw;
+    if (canvas.height !== ch) canvas.height = ch;
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    var mode = bgMode || 'dark';
+    if (mode === 'light') {
+      var lightBg = ctx.createLinearGradient(0, 0, W, H);
+      lightBg.addColorStop(0, '#f7f9fc');
+      lightBg.addColorStop(0.5, '#e8edf5');
+      lightBg.addColorStop(1, '#dbe3ef');
+      ctx.fillStyle = lightBg;
+      ctx.fillRect(0, 0, W, H);
+    } else if (mode === 'checker') {
+      // 棋盘格背景：与透明 / 混合色素材形成对比
+      var cs = Math.max(10, Math.round(Math.min(W, H) * 0.055));
+      for (var cy0 = 0; cy0 < H; cy0 += cs) {
+        for (var cx0 = 0; cx0 < W; cx0 += cs) {
+          var odd = (Math.floor(cx0 / cs) + Math.floor(cy0 / cs)) % 2 === 1;
+          ctx.fillStyle = odd ? '#2b3342' : '#1b212c';
+          ctx.fillRect(cx0, cy0, cs, cs);
+        }
+      }
+    } else {
+      ctx.save();
+      ctx.scale(cw / W, ch / H);
+      var bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#2a2219');
+      bg.addColorStop(0.5, '#181512');
+      bg.addColorStop(1, '#241d15');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      var glow = ctx.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, Math.max(W, H) * 0.65);
+      glow.addColorStop(0, 'rgba(190,145,88,.16)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.scale(cw / W, ch / H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 ' + Math.max(14, Math.round(H * 0.11)) + 'px "Microsoft YaHei", serif';
+    ctx.fillStyle = mode === 'light' ? 'rgba(48,60,82,.72)' : 'rgba(238,208,158,.9)';
+    ctx.fillText('边框装饰预览', W / 2, H / 2 - H * 0.03);
+    ctx.font = '400 ' + Math.max(9, Math.round(H * 0.045)) + 'px "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = mode === 'light' ? 'rgba(78,94,120,.55)' : 'rgba(214,194,162,.5)';
+    ctx.fillText('SNH Backdrop Studio', W / 2, H / 2 + H * 0.085);
+    var rawInset = Math.max(0, Math.min(Math.min(W, H) * 0.3, Number(L.inset) === undefined ? 0 : Number(L.inset)));
+    var cornerState = M.decoCornerState ? M.decoCornerState(L.corners) : [true, true, true, true];
+    drawDecoCustomFrame(ctx, L, W, H, 0, rawInset, false, cornerState);
+    ctx.restore();
+  };
+
   function drawDecoLayer(ctx, L, doc) {
     var W = doc.w;
     var H = doc.h;
@@ -2901,6 +3180,13 @@
     ctx.setLineDash([]);
     ctx.lineJoin = style === 'chamfer' ? 'miter' : 'round';
     ctx.lineCap = 'round';
+    if (style === 'custom') {
+      // 自定义素材边框不参与圆角适配，直接按素材原始比例与边距绘制
+      drawDecoCustomFrame(ctx, L, W, H, winR, rawInset, false, cornerState);
+      ctx.restore();
+      return;
+    }
+
     if (L.round !== false) {
       // 与 SNH 通知窗口一致的圆角裁切
       decoRectPath(ctx, 0, 0, W, H, 0, winR);
@@ -3027,14 +3313,6 @@
       var crOff = Math.max(8, size * 0.3);
       decoEdgeChain(ctx, x1 + crOff, y1 + crOff, 0, w1 - crOff * 2, size * 0.6, cssColor(hex, 0.55), hex2, thick * 0.7);
       decoEdgeChain(ctx, x1 + crOff, y1 + h1 - crOff, 0, w1 - crOff * 2, size * 0.6, cssColor(hex, 0.55), hex2, thick * 0.7);
-    } else if (style === 'wings') {
-      for (var wni = 0; wni < pick.length; wni++) {
-        var wnc = pick[wni];
-        decoWings(ctx, wnc.x, wnc.y, wnc.sx, wnc.sy, size * 1.05, hex, hex2, thick, glow);
-      }
-      ctx.fillStyle = hex2;
-      decoDiamond(ctx, W / 2, y1, Math.max(2, thick * 0.8), true);
-      decoDiamond(ctx, W / 2, y1 + h1, Math.max(2, thick * 0.8), true);
     } else if (style === 'gem') {
       var gr = Math.max(10, Math.min(Math.min(W, H) * 0.16, size * 0.55));
       decoGem(ctx, W / 2, y1, gr, hex, hex2, thick, glow, false);
@@ -3140,6 +3418,41 @@
     bg.addColorStop(1, '#0b0e14');
     c.fillStyle = bg;
     c.fillRect(0, 0, 160, 160);
+    if (style === 'custom') {
+      // 自定义素材小样：虚线外框 + 四角角饰 + 四边中点，表示由外部 SVG / 图片拼装
+      var scol = hex || '#d8b36a';
+      var scol2 = hex2 || '#f4e2b0';
+      c.save();
+      c.strokeStyle = cssColor(scol, 0.55);
+      c.lineWidth = 1.2;
+      c.setLineDash([5, 4]);
+      c.strokeRect(24, 24, 112, 112);
+      c.setLineDash([]);
+      c.strokeStyle = scol2;
+      c.lineWidth = 2.6;
+      c.lineCap = 'square';
+      var cr = 20;
+      var corners = [[24, 24, 1, 1], [136, 24, -1, 1], [24, 136, 1, -1], [136, 136, -1, -1]];
+      for (var sc = 0; sc < corners.length; sc++) {
+        var cc = corners[sc];
+        c.beginPath();
+        c.moveTo(cc[0] + cc[2] * cr, cc[1]);
+        c.lineTo(cc[0], cc[1]);
+        c.lineTo(cc[0], cc[1] + cc[3] * cr);
+        c.stroke();
+      }
+      c.fillStyle = cssColor(scol, 0.8);
+      c.beginPath();
+      c.moveTo(80, 20); c.lineTo(90, 28); c.lineTo(80, 36); c.lineTo(70, 28);
+      c.closePath();
+      c.fill();
+      c.beginPath();
+      c.moveTo(80, 124); c.lineTo(90, 132); c.lineTo(80, 140); c.lineTo(70, 132);
+      c.closePath();
+      c.fill();
+      c.restore();
+      return;
+    }
     c.save();
     c.scale(2, 2);
     drawDecoLayer(c, {
@@ -3424,22 +3737,58 @@
       ctx.restore();
       return;
     }
-    if (style === 'ripple') {
-      // 波纹：从随机中心扩散的同心细环
-      var rcx = atmoWrapX(w * (0.25 + rnd() * 0.5));
-      var rcy = atmoWrapY(h * (0.25 + rnd() * 0.5));
-      var rcount = Math.round(5 + (density / 100) * 14);
-      var rmax = Math.min(w, h) * (0.28 + (size / 100) * 0.55);
-      for (var rj = 0; rj < rcount; rj++) {
-        var rfrac = (rj + 1) / rcount;
-        var rr2 = rmax * rfrac;
-        var ralpha = (0.42 - rfrac * 0.3) * (0.4 + density / 100);
-        ctx.strokeStyle = cssColor(rj % 3 === 0 ? hex2 : hex, Math.max(0.04, ralpha));
-        ctx.lineWidth = Math.max(0.8, (size / 100) * 2 + 0.6 - rfrac);
+    if (style === 'snowfall') {
+      // 飘雪：柔和发光雪点 + 少量六角雪花
+      var sfCount = Math.round(26 + (density / 100) * 120);
+      var sfMax = Math.min(w, h) * (0.012 + (size / 100) * 0.03);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var sfi = 0; sfi < sfCount; sfi++) {
+        var sfx = atmoWrapX(rnd() * w);
+        var sfy = atmoWrapY(rnd() * h);
+        var sfr = sfMax * (0.35 + rnd() * 1.1);
+        var sfa = 0.3 + rnd() * 0.55;
+        var sfcol = rnd() > 0.55 ? hex2 : hex;
+        if (sfi % 14 === 0) {
+          var sfs = sfr * 3.2;
+          ctx.save();
+          ctx.translate(sfx, sfy);
+          ctx.strokeStyle = cssColor(sfcol, Math.min(0.85, sfa * 0.9));
+          ctx.lineWidth = Math.max(0.7, sfr * 0.28);
+          ctx.lineCap = 'round';
+          for (var sfa2 = 0; sfa2 < 3; sfa2++) {
+            var sfaAng = (sfa2 * Math.PI) / 3;
+            var sdx = Math.cos(sfaAng) * sfs;
+            var sdy = Math.sin(sfaAng) * sfs;
+            ctx.beginPath();
+            ctx.moveTo(-sdx, -sdy);
+            ctx.lineTo(sdx, sdy);
+            ctx.stroke();
+            for (var sfb = -1; sfb <= 1; sfb += 2) {
+              var sfBranch = sfaAng + 0.85 * sfb;
+              var sfArm = sfs * 0.42;
+              ctx.beginPath();
+              ctx.moveTo(sdx * 0.62, sdy * 0.62);
+              ctx.lineTo(sdx * 0.62 + Math.cos(sfBranch) * sfArm, sdy * 0.62 + Math.sin(sfBranch) * sfArm);
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+        var sfg = ctx.createRadialGradient(sfx, sfy, 0, sfx, sfy, sfr * 2.6);
+        sfg.addColorStop(0, cssColor(hex2, sfa));
+        sfg.addColorStop(0.3, cssColor(sfcol, sfa * 0.62));
+        sfg.addColorStop(1, cssColor(sfcol, 0));
+        ctx.fillStyle = sfg;
         ctx.beginPath();
-        ctx.arc(rcx, rcy, rr2, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.arc(sfx, sfy, sfr * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sfx, sfy, Math.max(0.7, sfr * 0.7), 0, Math.PI * 2);
+        ctx.fillStyle = cssColor(hex2, Math.min(0.95, sfa + 0.1));
+        ctx.fill();
       }
+      ctx.restore();
       ctx.restore();
       return;
     }
@@ -3647,7 +3996,9 @@
       ctx.moveTo(lfx - lfLen, lfy);
       ctx.lineTo(lfx + lfLen, lfy);
       ctx.stroke();
-      for (var lgi = 1; lgi <= 4; lgi++) {
+      // 密度为 0 时不绘制鬼影圆
+      var lfGhosts = density <= 0 ? 0 : 4;
+      for (var lgi = 1; lgi <= lfGhosts; lgi++) {
         var lgt = lgi / 5;
         var cgx = lfx + (w / 2 - lfx) * lgt * 1.6 - lfBase * 0.9 * lgt;
         var cgy = lfy + (h / 2 - lfy) * lgt * 1.6 + lfBase * 0.28 * lgt;
