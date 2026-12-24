@@ -18,7 +18,7 @@
           <span>通知背景合成工具</span>
         </div>
         <div class="brand-side">
-          <span class="ver-chip" id="verChip">v1.5.0</span>
+          <span class="ver-chip" id="verChip">v1.6.0</span>
           <button class="brand-about" id="btnAbout" title="关于本工具、版本与更新日志">关于</button>
         </div>
       </div>
@@ -66,14 +66,16 @@
         <header class="block-head">
           <h2>图层</h2>
           <div class="chips">
-            <button class="chip" id="btnAddImage" title="添加图片图层">图片</button>
+            <button class="chip feat" id="btnAddImage" title="添加图片图层">图片</button>
             <button class="chip" id="btnAddGradient" title="添加渐变图层 (G)">渐变</button>
             <button class="chip" id="btnAddSolid" title="添加纯色图层">纯色</button>
-            <button class="chip" id="btnAddNotice" title="添加已制作好的通知图：成就通知 / 好友通知 / 启动通知" hidden>通知图</button>
+            <button class="chip" id="btnAddAtmos" title="添加氛围图层：为背景叠加光效与氛围装饰">氛围</button>
+            <button class="chip feat" id="btnAddNotice" title="添加已制作好的通知图：成就通知 / 好友通知 / 启动通知" hidden>通知图</button>
             <button class="chip" id="btnAddText" title="添加文字图层：在画布上输入并排版文字">文字</button>
             <button class="chip" id="btnAddBorder" title="添加边框图层：围绕图标模拟不同稀有度成就的边框">边框</button>
             <button class="chip" id="btnAddLine" title="添加线条图层：在通知标题 / 成就标题 / 描述下方添加装饰线">线条</button>
             <button class="chip" id="btnAddBackdrop" title="添加衬底图层：在标题 / 描述文字背后加一层底色或渐隐底板，避免白字在浅色背景上看不清">衬底</button>
+            <button class="chip" id="btnAddDeco" title="添加装饰图层：沿背景四周添加边框纹样与角饰">装饰</button>
           </div>
         </header>
         <div class="layer-list" id="layerList"></div>
@@ -105,11 +107,8 @@
           <button class="mini" id="btnZoom100" title="实际像素 (Ctrl+1)">1:1</button>
         </div>
         <span class="vsep"></span>
-        <label class="check"><input type="checkbox" id="chkPreview" /> 预览通知</label>
         <label class="check"><input type="checkbox" id="chkGuides" checked /> 参考线</label>
-        <label class="check"><input type="checkbox" id="chkOverlay" /> 参考图</label>
-        <input type="range" id="overlayAlpha" class="range tiny" min="5" max="100" value="45" title="参考图不透明度" />
-        <button class="mini" id="btnOverlayPick" title="导入实机截图作为对齐参考（不会导出）">导入参考图</button>
+        <label class="check"><input type="checkbox" id="chkPreview" /> 预览通知</label>
       </div>
     </main>
 
@@ -172,7 +171,7 @@
   <div class="modal-mask" id="aboutModal" hidden>
     <div class="modal modal-about">
       <header class="modal-head">
-        <div class="modal-title">关于 Backdrop Studio<span class="ver-chip" id="aboutVer">v1.5.0</span></div>
+        <div class="modal-title">关于 Backdrop Studio<span class="ver-chip" id="aboutVer">v1.6.0</span></div>
         <button class="modal-x" id="aboutClose" title="关闭 (Esc)">×</button>
       </header>
       <div class="modal-body" id="aboutBody"></div>
@@ -181,7 +180,6 @@
 </div>
 
 <input type="file" id="fileImage" accept="image/*" multiple hidden />
-<input type="file" id="fileOverlay" accept="image/*" hidden />
 <input type="file" id="fileProject" accept=".json,application/json" hidden />
 
 <script src="js/model.js"></script>

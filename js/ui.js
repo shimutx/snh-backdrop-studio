@@ -258,8 +258,8 @@
     }
   }
 
-  var KIND = { image: '图片', gradient: '渐变', solid: '纯色', border: '边框', line: '线条', backdrop: '衬底', text: '文字' };
-  var KIND_TAG = { image: '图', gradient: '渐', solid: '色', border: '框', line: '线', backdrop: '底', text: '字' };
+  var KIND = { image: '图片', gradient: '渐变', solid: '纯色', border: '边框', line: '线条', backdrop: '衬底', atmos: '氛围', deco: '装饰', text: '文字' };
+  var KIND_TAG = { image: '图', gradient: '渐', solid: '色', border: '框', line: '线', backdrop: '底', atmos: '氛', deco: '饰', text: '字' };
 
   function refreshLayers() {
     var host = els.layerList;
@@ -277,7 +277,7 @@
   function layerRow(slot, L, index) {
     var selectedIds = M.state.selectedLayerIds || [];
     var row = h('div', 'layer' + (selectedIds.indexOf(L.id) >= 0 ? ' on' : '') + (L.visible ? '' : ' hidden') + (L.locked ? ' locked' : '') + (L.noSync ? ' nosync' : ''));
-    var tag = h('span', 'ltype' + (L.type === 'gradient' ? ' g' : L.type === 'solid' ? ' s' : L.type === 'border' ? ' b' : L.type === 'line' ? ' l' : L.type === 'backdrop' ? ' u' : L.type === 'text' ? ' t' : ''), KIND_TAG[L.type]);
+    var tag = h('span', 'ltype' + (L.type === 'gradient' ? ' g' : L.type === 'solid' ? ' s' : L.type === 'border' ? ' b' : L.type === 'line' ? ' l' : L.type === 'backdrop' ? ' u' : L.type === 'atmos' ? ' n' : L.type === 'deco' ? ' d' : L.type === 'text' ? ' t' : ''), KIND_TAG[L.type]);
     row.appendChild(tag);
     row.appendChild(h('span', 'lname', L.name || KIND[L.type]));
 
@@ -412,13 +412,8 @@
   }
 
   function refreshDocFields() {
-    var doc = M.doc();
     els.chkGuides.checked = !!M.state.view.guides;
     els.chkPreview.checked = !!M.state.view.preview;
-    var ov = doc.overlay || {};
-    els.chkOverlay.checked = !!ov.visible;
-    els.overlayAlpha.value = Math.round((ov.alpha === undefined ? 0.45 : ov.alpha) * 100);
-    els.chkOverlay.disabled = !ov.srcId;
   }
 
   function updateZoomLabel() {
@@ -2177,6 +2172,8 @@
     else if (L.type === 'border') buildBorderProps(host, L, doc);
     else if (L.type === 'line') buildLineProps(host, L, doc);
     else if (L.type === 'backdrop') buildBackdropProps(host, L, doc);
+    else if (L.type === 'atmos') buildAtmosProps(host, L, doc);
+    else if (L.type === 'deco') buildDecoProps(host, L, doc);
     else if (L.type === 'text') buildTextProps(host, L, doc);
     else buildSolidProps(host, L);
     settle();
@@ -2519,14 +2516,33 @@
       onInput: function (v) { L.contrast = v; }
     }));
     bf.body.appendChild(sliderRow({
-      label: '饱和度', min: 0, max: 200, step: 1, value: L.saturate,
+      label: '饱和度', min: 0, max: 200, step: 1, value: L.saturate === undefined ? 100 : L.saturate,
       format: function (v) { return Math.round(v) + '%'; },
-      get: function () { return L.saturate; },
+      get: function () { return L.saturate === undefined ? 100 : L.saturate; },
       onInput: function (v) { L.saturate = v; }
+    }));
+    bf.body.appendChild(sliderRow({
+      label: '色相', min: -180, max: 180, step: 1, value: round(L.hue || 0, 0),
+      format: function (v) { return Math.round(v) + '°'; },
+      get: function () { return round(L.hue || 0, 0); },
+      onInput: function (v) { L.hue = v; }
+    }));
+    bf.body.appendChild(sliderRow({
+      label: '颗粒', min: 0, max: 100, step: 1, value: Math.round(L.grain || 0),
+      format: function (v) { return Math.round(v) + '%'; },
+      get: function () { return Math.round(L.grain || 0); },
+      onInput: function (v) { L.grain = v; }
+    }));
+    bf.body.appendChild(sliderRow({
+      label: '暗角', min: 0, max: 100, step: 1, value: Math.round(L.vignette || 0),
+      format: function (v) { return Math.round(v) + '%'; },
+      get: function () { return Math.round(L.vignette || 0); },
+      onInput: function (v) { L.vignette = v; }
     }));
     bf.body.appendChild(btnRow([{
       label: '重置调整', run: function () {
         L.blur = 0; L.bright = 100; L.contrast = 100; L.saturate = 100;
+        L.hue = 0; L.grain = 0; L.vignette = 0;
       }
     }]));
     bf.body.appendChild(hint('原图 ' + rec.w + ' × ' + rec.h + ' 像素。'));
@@ -2967,6 +2983,7 @@
       redrawSamples();
       schedulePaint();
     }));
+    b.body.appendChild(palettePickRow(L));
 
     b.body.appendChild(labelRow('位置', [
       numberFieldSmall(L, 'x', 'X'),
@@ -3100,13 +3117,14 @@
       redrawSamples();
       schedulePaint();
     }));
+    b.body.appendChild(palettePickRow(L));
 
     b.body.appendChild(labelRow('位置', [
       numberFieldSmall(L, 'x', 'X'),
       numberFieldSmall(L, 'y', 'Y')
     ]));
 
-    b.body.appendChild(hint('在画布上点线条即可选中，拖动两端方块手柄可拉长 / 缩短（带贴边吸附）；「长度」滑块固定左端、从右侧拉长 / 缩短。主色是线条颜色（虹彩以主色为起始色相展开），辅色用于双线 / 渐变 / 霓虹 / 端饰等装饰。'));
+    b.body.appendChild(hint('在画布上点线条即可选中，拖动两端方块手柄可拉长 / 缩短（带贴边吸附）；「长度」滑块固定左端、从右侧拉长 / 缩短。主色是线条颜色（虹彩以主色为起始色相展开），辅色用于双线 / 渐变 / 霓虹 / 端饰 / 光尘等装饰。'));
     host.appendChild(b.root);
   }
 
@@ -3180,7 +3198,7 @@
     }));
 
     b.body.appendChild(sliderRow({
-      label: '圆角',
+      label: L.style === 'cut' ? '切角' : (L.style === 'slant' ? '倾斜' : '圆角'),
       min: 0, max: 80, step: 1,
       value: Math.round(L.radius || 0),
       format: function (v) { return Math.round(v) + 'px'; },
@@ -3230,7 +3248,349 @@
     ]));
     b.body.appendChild(sizeRow(L));
 
-    b.body.appendChild(hint('衬底放在文字背后，用来压暗浅色背景区域，保证程序固定的白色文字清晰可读。「长度」滑块固定左缘、从右侧拉长 / 缩短。「后」开头的按钮把衬底对齐到对应文字行背后（左边缘对齐默认位置、垂直居中，不改变当前大小）；在画布上点底板即可选中、拖动移动，四角 / 边中点可调整大小。'));
+    b.body.appendChild(hint('衬底放在文字背后，用来压暗浅色背景区域，保证程序固定的白色文字清晰可读。「切角 / 斜切」用「切角 / 倾斜」滑块控制幅度，「描边」会绘制外圈亮边。「长度」滑块固定左缘、从右侧拉长 / 缩短。「后」开头的按钮把衬底对齐到对应文字行背后（左边缘对齐默认位置、垂直居中，不改变当前大小）；在画布上点底板即可选中、拖动移动，四角 / 边中点可调整大小。'));
+    host.appendChild(b.root);
+  }
+
+  /* ---------- 从当前图片提取主色 / 辅色（用于一键配色） ---------- */
+  function extractSlotPalette() {
+    var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
+    var w = 48;
+    var h = Math.max(1, Math.round((48 * doc.h) / doc.w));
+    var cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    var c = cv.getContext('2d');
+    c.fillStyle = (slot && slot.bg) || doc.bg || '#0a0b0f';
+    c.fillRect(0, 0, w, h);
+    // 取最底部的一张可见图片作为取色来源，避免被已加上的装饰色干扰
+    if (slot && slot.layers) {
+      for (var i = 0; i < slot.layers.length; i++) {
+        var l = slot.layers[i];
+        if (l.type !== 'image' || !l.visible) continue;
+        var rec = M.imgOf(l.srcId);
+        if (!rec || !rec.el) continue;
+        var s = Math.max(w / rec.w, h / rec.h);
+        var dw = rec.w * s;
+        var dh = rec.h * s;
+        c.drawImage(rec.el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        break;
+      }
+    }
+    var binsW = [];
+    var binsS = [];
+    var binsV = [];
+    var bi;
+    for (bi = 0; bi < 24; bi++) { binsW[bi] = 0; binsS[bi] = 0; binsV[bi] = 0; }
+    try {
+      var data = c.getImageData(0, 0, w, h).data;
+      for (var p = 0; p < data.length; p += 16) {
+        var hsv = rgbToHsv(data[p], data[p + 1], data[p + 2]);
+        if (hsv.v < 0.12 || hsv.s < 0.12) continue;
+        var idx = Math.floor(hsv.h / 15) % 24;
+        var wt = hsv.s * hsv.v;
+        binsW[idx] += wt;
+        binsS[idx] += hsv.s * wt;
+        binsV[idx] += hsv.v * wt;
+      }
+    } catch (e) { /* 忽略取色失败 */ }
+    var best = -1;
+    for (bi = 0; bi < 24; bi++) {
+      if (binsW[bi] > 0 && (best < 0 || binsW[bi] > binsW[best])) best = bi;
+    }
+    if (best < 0) {
+      return { main: M.borderDefaultHex(), accent: '#ffffff' };
+    }
+    var avgS = binsS[best] / binsW[best];
+    var avgV = binsV[best] / binsW[best];
+    var mainHue = best * 15 + 7.5;
+    var main = hsvToHex(mainHue, clamp(avgS * 0.9 + 0.18, 0.5, 0.92), clamp(avgV * 0.85 + 0.28, 0.68, 0.97));
+    var accent = hsvToHex(mainHue + 42, clamp(avgS * 0.7, 0.25, 0.7), clamp(avgV * 0.85 + 0.2, 0.72, 1));
+    return { main: main, accent: accent };
+  }
+
+  function palettePickRow(L) {
+    return btnRow([{
+      label: '图片取色',
+      title: '从当前图片提取主色与辅色，应用到主色 / 辅色（可撤销）',
+      run: function () {
+        var pal = extractSlotPalette();
+        L.hex = pal.main;
+        if (Object.prototype.hasOwnProperty.call(L, 'hex2')) L.hex2 = pal.accent;
+        toast('已按当前图片主色配色');
+      }
+    }]);
+  }
+
+  function addBorderColorSwatches(host, L, redrawSamples) {
+    var sw = h('div', 'swatches border-swatches');
+    M.BORDER_COLORS.forEach(function (t) {
+      var s = h('div', 'swatch');
+      s.style.background = t.hex;
+      s.title = t.name;
+      s.addEventListener('click', function () {
+        M.beginEdit();
+        L.hex = t.hex;
+        M.endEdit();
+        R.hideSelection = true;
+        if (redrawSamples) redrawSamples();
+        refreshProps();
+        refreshThumbs();
+        R.paint();
+        autosave();
+      });
+      sw.appendChild(s);
+    });
+    host.appendChild(sw);
+  }
+
+  /* ---------- 装饰属性 ---------- */
+  function buildDecoProps(host, L, doc) {
+    var b = block('装饰');
+    var samples = [];
+    var grid = h('div', 'bstyles');
+    M.DECO_STYLES.forEach(function (st) {
+      var btn = h('button', 'bstyle' + (L.style === st[0] ? ' on' : ''));
+      btn.type = 'button';
+      btn.title = st[1];
+      var cv = document.createElement('canvas');
+      btn.appendChild(cv);
+      btn.appendChild(h('span', null, st[1]));
+      btn.addEventListener('click', function () {
+        M.beginEdit();
+        L.style = st[0];
+        M.endEdit();
+        R.hideSelection = true;
+        refreshLayers();
+        refreshThumbs();
+        refreshProps();
+        R.paint();
+        autosave();
+      });
+      grid.appendChild(btn);
+      samples.push({ cv: cv, style: st[0] });
+    });
+    function redrawSamples() {
+      samples.forEach(function (s) { R.drawDecoSample(s.cv, s.style, L.hex, L.hex2); });
+    }
+    redrawSamples();
+    b.body.appendChild(grid);
+
+    if (L.style !== 'gem' && L.style !== 'chamfer' && L.style !== 'crest') {
+      var cornerState = M.decoCornerState(L.corners);
+      var cornerDefs = [
+        { label: '左上', title: '开启 / 关闭左上角角饰' },
+        { label: '右上', title: '开启 / 关闭右上角角饰' },
+        { label: '左下', title: '开启 / 关闭左下角角饰' },
+        { label: '右下', title: '开启 / 关闭右下角角饰' }
+      ];
+      var cornerItems = [];
+      for (var cdi = 0; cdi < cornerDefs.length; cdi++) {
+        cornerItems.push((function (idx) {
+          return {
+            label: cornerDefs[idx].label,
+            title: cornerDefs[idx].title,
+            on: cornerState[idx] === 1,
+            run: function () {
+              var st = M.decoCornerState(L.corners);
+              st[idx] = st[idx] ? 0 : 1;
+              L.corners = st.join('');
+            }
+          };
+        })(cdi));
+      }
+      b.body.appendChild(btnRow(cornerItems));
+    }
+
+    // 圆角适配：通知窗口四角为圆角，边距为 0 附近时自动内收并沿圆角绘制
+    var roundCb = document.createElement('input');
+    roundCb.type = 'checkbox';
+    roundCb.id = 'decoRoundCb';
+    roundCb.checked = L.round !== false;
+    roundCb.addEventListener('change', function () {
+      M.beginEdit();
+      L.round = roundCb.checked;
+      M.endEdit();
+      R.hideSelection = true;
+      schedulePaint();
+      autosave();
+    });
+    var roundTip = '通知窗口四角为圆角（20px）。开启后，当边距接近 0 时，装饰框线会自动内收并按窗口圆角走线，角饰也会避开圆角，避免被窗口裁掉；关闭后按直角铺满';
+    roundCb.title = roundTip;
+    var roundRow = h('label', 'check');
+    roundRow.title = roundTip;
+    roundRow.appendChild(roundCb);
+    var roundTipSpan = h('span', null, '圆角适配');
+    roundTipSpan.title = roundTip;
+    roundRow.appendChild(roundTipSpan);
+    b.body.appendChild(roundRow);
+
+    b.body.appendChild(sliderRow({
+      label: '粗细', min: 1, max: 16, step: 1,
+      value: L.thick,
+      format: function (v) { return Math.round(v) + 'px'; },
+      get: function () { return L.thick; },
+      onInput: function (v) { L.thick = v; }
+    }));
+    b.body.appendChild(sliderRow({
+      label: '角饰', min: 8, max: 120, step: 1,
+      value: L.size === undefined ? 42 : L.size,
+      format: function (v) { return Math.round(v) + 'px'; },
+      get: function () { return L.size === undefined ? 42 : L.size; },
+      onInput: function (v) { L.size = v; }
+    }));
+    b.body.appendChild(sliderRow({
+      label: '边距', min: 0, max: 80, step: 1,
+      value: L.inset === undefined ? 12 : L.inset,
+      format: function (v) { return Math.round(v) + 'px'; },
+      get: function () { return L.inset === undefined ? 12 : L.inset; },
+      onInput: function (v) { L.inset = v; }
+    }));
+    b.body.appendChild(sliderRow({
+      label: '光晕', min: 0, max: 40, step: 1,
+      value: L.glow === undefined ? 6 : L.glow,
+      format: function (v) { return Math.round(v) + 'px'; },
+      get: function () { return L.glow === undefined ? 6 : L.glow; },
+      onInput: function (v) { L.glow = v; }
+    }));
+
+    b.body.appendChild(borderColorRow('主色', L.hex, function (v) {
+      M.beginEdit();
+      L.hex = v;
+      R.hideSelection = true;
+      redrawSamples();
+      schedulePaint();
+    }));
+    addBorderColorSwatches(b.body, L, redrawSamples);
+    b.body.appendChild(borderColorRow('辅色', L.hex2, function (v) {
+      M.beginEdit();
+      L.hex2 = v;
+      R.hideSelection = true;
+      redrawSamples();
+      schedulePaint();
+    }));
+    b.body.appendChild(palettePickRow(L));
+    b.body.appendChild(hint('装饰沿背景四周绘制边框纹样，位于背景之上、文字与图标之下，不影响中间内容。共 21 种：双线框、卷草角、藤蔓花边、放射角、菱纹中饰、徽章中饰、切角框、全周花边、回纹结、流光边、丝带边、樱花 / 枝叶 / 竹影 / 祥云、盘龙 / 羽翼、星芒 / 月牙 / 雪花 / 水晶等。「左上 / 右上 / 左下 / 右下」四个角可独立开关角饰；「边距」控制离边缘距离，「角饰」控制花纹大小。'));
+    host.appendChild(b.root);
+  }
+
+  /* ---------- 氛围装饰属性 ---------- */
+  function buildAtmosProps(host, L, doc) {
+    var b = block('氛围装饰');
+    if (typeof L.x !== 'number') L.x = 0;
+    if (typeof L.y !== 'number') L.y = 0;
+    var samples = [];
+    var grid = h('div', 'bstyles');
+    M.ATMOS_STYLES.forEach(function (st) {
+      var btn = h('button', 'bstyle' + (L.style === st[0] ? ' on' : ''));
+      btn.type = 'button';
+      btn.title = st[1];
+      var cv = document.createElement('canvas');
+      btn.appendChild(cv);
+      btn.appendChild(h('span', null, st[1]));
+      btn.addEventListener('click', function () {
+        M.beginEdit();
+        L.style = st[0];
+        M.endEdit();
+        R.hideSelection = true;
+        refreshLayers();
+        refreshThumbs();
+        refreshProps();
+        R.paint();
+        autosave();
+      });
+      grid.appendChild(btn);
+      samples.push({ cv: cv, style: st[0] });
+    });
+    function redrawSamples() {
+      samples.forEach(function (s) { R.drawAtmosSample(s.cv, s.style, L.hex, L.hex2); });
+    }
+    redrawSamples();
+    b.body.appendChild(grid);
+
+    b.body.appendChild(sliderRow({
+      label: '密度', min: 0, max: 100, step: 1,
+      value: Math.round(L.density === undefined ? 55 : L.density),
+      format: function (v) { return Math.round(v) + '%'; },
+      get: function () { return Math.round(L.density === undefined ? 55 : L.density); },
+      onInput: function (v) { L.density = v; }
+    }));
+    b.body.appendChild(sliderRow({
+      label: '大小', min: 0, max: 100, step: 1,
+      value: Math.round(L.size === undefined ? 50 : L.size),
+      format: function (v) { return Math.round(v) + '%'; },
+      get: function () { return Math.round(L.size === undefined ? 50 : L.size); },
+      onInput: function (v) { L.size = v; }
+    }));
+    if (L.style === 'beam' || L.style === 'streaks' || L.style === 'rain') {
+      var defAng = L.style === 'rain' ? 78 : -32;
+      b.body.appendChild(sliderRow({
+        label: '角度', min: -90, max: 90, step: 1,
+        value: Math.round(L.angle === undefined ? defAng : L.angle),
+        format: function (v) { return Math.round(v) + '°'; },
+        get: function () { return Math.round(L.angle === undefined ? defAng : L.angle); },
+        onInput: function (v) { L.angle = v; }
+      }));
+    }
+    b.body.appendChild(labelRow('位置', [
+      numberFieldSmall(L, 'x', 'X'),
+      numberFieldSmall(L, 'y', 'Y')
+    ]));
+    if (L.style !== 'vignette') {
+      b.body.appendChild(borderColorRow('主色', L.hex, function (v) {
+        M.beginEdit();
+        L.hex = v;
+        redrawSamples();
+        schedulePaint();
+      }));
+      addBorderColorSwatches(b.body, L, redrawSamples);
+      b.body.appendChild(borderColorRow('辅色', L.hex2, function (v) {
+        M.beginEdit();
+        L.hex2 = v;
+        redrawSamples();
+        schedulePaint();
+      }));
+      b.body.appendChild(palettePickRow(L));
+    }
+    b.body.appendChild(btnRow([{
+      label: '换一组分布',
+      title: '重新随机生成当前氛围样式的分布（可撤销）',
+      run: function () {
+        L.seed = (((Number(L.seed) || 1) + 7919) * 2654435761) >>> 0;
+      }
+    }, {
+      label: '归中',
+      title: '把氛围的位置偏移恢复为 0（画布居中）',
+      run: function () {
+        L.x = 0;
+        L.y = 0;
+      }
+    }]));
+    if (L.style === 'vignette') {
+      b.body.appendChild(hint('暗角：四周逐渐压暗，突出中间的通知文字与图标。密度控制压暗强度，大小控制暗角收拢范围。'));
+    } else if (L.style === 'grid') {
+      b.body.appendChild(hint('光格：在画面上铺一层细线网格与交点光点。密度控制网格疏密，大小控制线宽。'));
+    } else if (L.style === 'streaks') {
+      b.body.appendChild(hint('星轨：沿角度斜向划过的流星线条。密度控制数量，大小控制长度与粗细，角度控制方向。'));
+    } else if (L.style === 'rain') {
+      b.body.appendChild(hint('光雨：斜向飘落的发光雨丝。密度控制数量，大小控制长度与粗细，角度控制方向。'));
+    } else if (L.style === 'bubbles') {
+      b.body.appendChild(hint('气泡：带高光边缘的半透明漂浮气泡。密度控制数量，大小控制气泡半径。'));
+    } else if (L.style === 'petals') {
+      b.body.appendChild(hint('花雨：旋转飘落的花瓣。密度控制数量，大小控制花瓣大小。'));
+    } else if (L.style === 'lightning') {
+      b.body.appendChild(hint('闪电：带分支的发光折线闪电。密度控制闪电数量，大小控制粗细与光晕。'));
+    } else if (L.style === 'lens') {
+      b.body.appendChild(hint('镜头光晕：主光斑 + 横向光芒 + 一串半透明鬼影圆。密度控制鬼影数量，大小控制光晕范围。'));
+    } else if (L.style === 'fireflies') {
+      b.body.appendChild(hint('萤火：带柔和大光晕的明亮萤火点。密度控制数量，大小控制光点与光晕范围。'));
+    } else if (L.style === 'caustics') {
+      b.body.appendChild(hint('水光：起伏流动的水纹光带与细碎反光点。密度控制水纹与反光数量，大小控制起伏幅度与线粗。'));
+    } else {
+      b.body.appendChild(hint('氛围装饰铺满整张画布，适合叠在底图上增加质感。光斑 = 柔和圆形散景；星尘 = 细小星点；光带 = 斜向光束；柔光 = 大块色雾；光格 = 科技网格；光环 = 同心圆环；星轨 = 斜向流星；极光 = 流动光幕；星云 = 彩色云雾；波纹 = 同心涟漪；光雨 = 发光雨丝；气泡 = 透明气泡；花雨 = 飘落花瓣；闪电 = 发光闪电；镜头光晕 = 光斑鬼影；萤火 = 发光萤火；水光 = 水纹光带。可配合「图片取色」自动配色，也可在画布右侧用不透明度控制强弱。'));
+    }
+    b.body.appendChild(hint('位置为偏移量：选中氛围图层后可直接在画布上拖动，或用方向键微调；「归中」恢复居中。'));
     host.appendChild(b.root);
   }
 
@@ -4705,6 +5065,46 @@
     autosave();
   }
 
+  function addDecoLayer() {
+    var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
+    if (!slot) return;
+    M.beginEdit();
+    var d = M.makeDecoLayer(doc);
+    d.name = M.nextLayerName(slot, '装饰');
+    slot.layers.push(d);
+    focusLayer(d.id);
+    M.endEdit();
+    R.hideSelection = false;
+    R.invalidate();
+    refreshLayers();
+    refreshThumbs();
+    refreshProps();
+    R.paint();
+    autosave();
+    toast('已添加装饰图层：在右侧选择 21 种边框纹样');
+  }
+
+  function addAtmosLayer() {
+    var slot = M.slot();
+    var doc = M.canvasDoc(slot, M.doc());
+    if (!slot) return;
+    M.beginEdit();
+    var a = M.makeAtmosLayer(doc);
+    a.name = M.nextLayerName(slot, '氛围');
+    slot.layers.push(a);
+    focusLayer(a.id);
+    M.endEdit();
+    R.hideSelection = false;
+    R.invalidate();
+    refreshLayers();
+    refreshThumbs();
+    refreshProps();
+    R.paint();
+    autosave();
+    toast('已添加氛围装饰图层：在右侧选择 18 种氛围样式');
+  }
+
   function duplicateLayer() {
     var slot = M.slot();
     var L = M.layer();
@@ -5122,12 +5522,9 @@
     els.zoomLabel = document.getElementById('zoomLabel');
     els.chkGuides = document.getElementById('chkGuides');
     els.chkPreview = document.getElementById('chkPreview');
-    els.chkOverlay = document.getElementById('chkOverlay');
-    els.overlayAlpha = document.getElementById('overlayAlpha');
     els.toast = document.getElementById('toast');
     els.dropzone = document.getElementById('dropzone');
     els.fileImage = document.getElementById('fileImage');
-    els.fileOverlay = document.getElementById('fileOverlay');
     els.fileProject = document.getElementById('fileProject');
   }
 
@@ -6146,6 +6543,10 @@
     document.getElementById('btnAddBorder').addEventListener('click', addBorderLayer);
     document.getElementById('btnAddLine').addEventListener('click', addLineLayer);
     document.getElementById('btnAddBackdrop').addEventListener('click', addBackdropLayer);
+    var btnDeco = document.getElementById('btnAddDeco');
+    if (btnDeco) btnDeco.addEventListener('click', addDecoLayer);
+    var btnAtmos = document.getElementById('btnAddAtmos');
+    if (btnAtmos) btnAtmos.addEventListener('click', addAtmosLayer);
 
     document.getElementById('btnAddNotice').addEventListener('click', openNoticePicker);
     document.getElementById('ntClose').addEventListener('click', closeNoticePicker);
@@ -6215,40 +6616,6 @@
       M.state.view.preview = els.chkPreview.checked;
       R.paint();
       autosave();
-    });
-
-    els.chkOverlay.addEventListener('change', function () {
-      var ov = M.doc().overlay;
-      ov.visible = els.chkOverlay.checked;
-      R.paint();
-      autosave();
-    });
-
-    els.overlayAlpha.addEventListener('input', function () {
-      var ov = M.doc().overlay;
-      ov.alpha = parseInt(els.overlayAlpha.value, 10) / 100;
-      R.paint();
-    });
-    els.overlayAlpha.addEventListener('change', autosave);
-
-    document.getElementById('btnOverlayPick').addEventListener('click', function () {
-      els.fileOverlay.click();
-    });
-    els.fileOverlay.addEventListener('change', function () {
-      var f = els.fileOverlay.files && els.fileOverlay.files[0];
-      els.fileOverlay.value = '';
-      if (!f) return;
-      M.addImageFromFile(f).then(function (rec) {
-        var doc = M.doc();
-        doc.overlay.srcId = rec.id;
-        doc.overlay.visible = true;
-        doc.overlay.alpha = parseInt(els.overlayAlpha.value, 10) / 100;
-        els.chkOverlay.checked = true;
-        els.chkOverlay.disabled = false;
-        R.paint();
-        autosave();
-        toast('参考图已叠加，可拖动透明度滑块对齐');
-      });
     });
 
     document.getElementById('btnUndo').addEventListener('click', doUndo);

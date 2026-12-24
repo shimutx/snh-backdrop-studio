@@ -7,12 +7,32 @@
   var R = SNH.render;
 
   var POS_OPTS = [
-    ['0', '左上角'],
-    ['1', '顶部居中'],
-    ['2', '右上角'],
-    ['3', '左下角'],
-    ['4', '底部居中'],
-    ['5', '右下角']
+    ['0', '0 · 左上角'],
+    ['1', '1 · 顶部居中'],
+    ['2', '2 · 右上角'],
+    ['3', '3 · 左下角'],
+    ['4', '4 · 底部居中'],
+    ['5', '5 · 右下角']
+  ];
+
+  // 弹窗动画下拉选项：值仍为主程序的 0-15（实际播放时主程序会 +1 对应 1-16 号动画）
+  var ANIM_OPTS = [
+    ['0', '0 · 渐隐渐显'],
+    ['1', '1 · 中心放大'],
+    ['2', '2 · 左右拉开'],
+    ['3', '3 · 上下拉开'],
+    ['4', '4 · 从右到左'],
+    ['5', '5 · 从下到上'],
+    ['6', '6 · 从左到右'],
+    ['7', '7 · 从上到下'],
+    ['8', '8 · 从右下到左上'],
+    ['9', '9 · 从左下到右上'],
+    ['10', '10 · 从左上到右下'],
+    ['11', '11 · 从右上到左下'],
+    ['12', '12 · 从左到右旋转'],
+    ['13', '13 · 从右到左旋转'],
+    ['14', '14 · 从上到下旋转'],
+    ['15', '15 · 从下到上旋转']
   ];
 
   function h(tag, cls, text) {
@@ -164,17 +184,17 @@
       type: 'achievement',
       ext: '.sna',
       common: [
-        { key: 'animation', label: '弹窗动画（0-15）', type: 'int', min: 0, max: 15, step: 1 },
-        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS },
-        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5 },
-        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5 },
-        { key: 'darkness', label: '背景暗度（0-255）', type: 'int', min: 0, max: 255, step: 1 },
+        { key: 'animation', label: '弹窗动画', type: 'select', options: ANIM_OPTS, tip: '选择弹窗出现时的动画效果' },
+        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS, tip: '弹窗显示在「游戏窗口」或「屏幕」中的位置' },
+        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5, tip: '弹窗距离游戏窗口或屏幕边缘的边距\n - 范围 0%-50%，支持小数' },
+        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5, tip: '弹窗显示的时长\n - 范围 1-20 秒，支持小数' },
+        { key: 'darkness', label: '背景暗度（0-100%）', type: 'percent255', min: 0, max: 100, step: 1, tip: '背景遮罩的暗度，0 表示不加深，100 最暗' },
         { key: 'rare_cond', label: '稀有成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
         { key: 'legend_cond', label: '传说成就条件（<%）', type: 'float', min: 0, max: 100, step: 0.1, rarityRow: true },
         { key: 'rank_mode', label: '按排名判定', type: 'bool', rarityRow: true },
-        { key: 'gif', label: '右侧图标支持 GIF', type: 'bool' },
-        { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool' },
-        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool' }
+        { key: 'gif', label: '右侧图标支持 GIF', type: 'bool', tip: '让「右侧图标」支持 GIF 动图' },
+        { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool', tip: '开启后「右侧图标」以圆形显示' },
+        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool', tip: '让「通知背景」支持 GIF 动图' }
       ],
       slots: [
         {
@@ -244,15 +264,15 @@
       type: 'friend',
       ext: '.snf',
       common: [
-        { key: 'animation', label: '弹窗动画（0-15）', type: 'int', min: 0, max: 15, step: 1 },
-        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS },
-        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5 },
-        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5 },
-        { key: 'darkness', label: '背景暗度（0-255）', type: 'int', min: 0, max: 255, step: 1 },
-        { key: 'cooldown', label: '冷却时间（秒）', type: 'int', min: 0, max: 7200, step: 1 },
-        { key: 'gif', label: '右侧图标支持 GIF', type: 'bool' },
-        { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool' },
-        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool' }
+        { key: 'animation', label: '弹窗动画', type: 'select', options: ANIM_OPTS, tip: '选择弹窗出现时的动画效果' },
+        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS, tip: '弹窗显示在「游戏窗口」或「屏幕」中的位置' },
+        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5, tip: '弹窗距离游戏窗口或屏幕边缘的边距\n - 范围 0%-50%，支持小数' },
+        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5, tip: '弹窗显示的时长\n - 范围 1-20 秒，支持小数' },
+        { key: 'darkness', label: '背景暗度（0-100%）', type: 'percent255', min: 0, max: 100, step: 1, tip: '背景遮罩的暗度，0 表示不加深，100 最暗' },
+        { key: 'cooldown', label: '冷却时间（秒）', type: 'int', min: 0, max: 7200, step: 1, tip: '同一好友在冷却时间内不重复通知\n - 每个好友独立计算\n - 范围 0-7200 秒，0 表示不限制' },
+        { key: 'gif', label: '右侧图标支持 GIF', type: 'bool', tip: '让「右侧图标」支持 GIF 动图' },
+        { key: 'right_circular_icon', label: '右侧圆形图标', type: 'bool', tip: '开启后「右侧图标」以圆形显示' },
+        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool', tip: '让「通知背景」支持 GIF 动图' }
       ],
       slots: [
         {
@@ -297,15 +317,15 @@
       type: 'startup',
       ext: '.sns',
       common: [
-        { key: 'animation', label: '弹窗动画（0-15）', type: 'int', min: 0, max: 15, step: 1 },
-        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS },
-        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5 },
-        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5 },
-        { key: 'darkness', label: '背景暗度（0-255）', type: 'int', min: 0, max: 255, step: 1 },
-        { key: 'gif', label: '通知图标支持 GIF', type: 'bool' },
-        { key: 'circular_icon', label: '圆形图标', type: 'bool' },
-        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool' },
-        { key: 'show_friends', label: '显示同玩好友数', type: 'bool' }
+        { key: 'animation', label: '弹窗动画', type: 'select', options: ANIM_OPTS, tip: '选择弹窗出现时的动画效果' },
+        { key: 'position', label: '弹窗位置', type: 'select', options: POS_OPTS, tip: '弹窗显示在「屏幕」中的位置' },
+        { key: 'distance', label: '弹窗边距', type: 'float', min: 0, max: 50, step: 0.5, tip: '弹窗距离屏幕边缘的边距\n - 范围 0%-50%，支持小数' },
+        { key: 'duration', label: '显示时长（秒）', type: 'float', min: 1, max: 20, step: 0.5, tip: '弹窗显示的时长\n - 范围 1-20 秒，支持小数' },
+        { key: 'darkness', label: '背景暗度（0-100%）', type: 'percent255', min: 0, max: 100, step: 1, tip: '背景遮罩的暗度，0 表示不加深，100 最暗' },
+        { key: 'gif', label: '通知图标支持 GIF', type: 'bool', tip: '让「通知图标」支持 GIF 动图' },
+        { key: 'circular_icon', label: '圆形图标', type: 'bool', tip: '开启后「通知图标」以圆形显示' },
+        { key: 'background_gif', label: '通知背景支持 GIF', type: 'bool', tip: '让「通知背景」支持 GIF 动图' },
+        { key: 'show_friends', label: '显示同玩好友数', type: 'bool', tip: '在「在线人数」后追加显示正在游玩同一游戏的好友数量' }
       ],
       slots: [
         {
@@ -442,6 +462,45 @@
     if (modalEl) modalEl.hidden = true;
   }
 
+  // 为导出主题包的每个配置项补全 ? 悬浮说明（参考 SNH 主程序设置页的帮助说明）
+  function fieldTipText(def) {
+    var key = def && def.key ? def.key : '';
+    // 非文本字段直接使用各自的说明，避免 right_circular_icon / circular_icon 被下面的 _icon 规则误判
+    if (def && def.type && def.type !== 'text') return def.tip || '';
+    if (/_right_icon$/.test(key) || key === 'right_icon') {
+      return '右侧图标推荐分辨率 184×184 或等比例图片\n - {TransparentIcon} 为不使用右侧图标\n - 实际图标在 SNH 主程序中设置';
+    }
+    if (/_notice_title$/.test(key) || key === 'notice_title') {
+      return '弹窗顶部的小标题，例如「解锁成就！」';
+    }
+    if (/_heading$/.test(key) || key === 'heading' || key === 'title') {
+      return '弹窗主标题文案，可使用 {AchName} / {FriendName} 等占位符';
+    }
+    if (/_description$/.test(key) || key === 'description') {
+      return '弹窗描述文案，可使用 {AchDesc} / {OnlinePlayers} 等占位符';
+    }
+    if (/_icon$/.test(key) || key === 'icon') {
+      if (key === 'icon') {
+        return '启动通知图标推荐分辨率 184×184 或等比例图片\n - {PlayerAvatar} 为启动的游戏的图标\n - 实际图标在 SNH 主程序中设置';
+      }
+      return '标题图标推荐分辨率 128×128 或等比例图片\n - 可使用 {TrophyIcon} / {NotifyIcon} 等占位符\n - 实际图标在 SNH 主程序中设置';
+    }
+    if (/_sound$/.test(key) || key === 'sound') {
+      if (key === 'sound') return '通知触发时播放的音效\n - 可使用 {GameStartSound} 等占位符\n - 实际音效在 SNH 主程序中设置';
+      return '通知触发时播放的音效\n - 可使用 {AchvSound} / {AchvDeckSound} 等占位符\n - 实际音效在 SNH 主程序中设置';
+    }
+    return def && def.tip ? def.tip : '';
+  }
+
+  function attachTip(labelEl, text) {
+    if (!text) return;
+    // 需在 SNH 主程序中设置的项用低饱和警告色提醒，避免用户误以为在这里填写即可生效
+    var warn = /SNH 主程序中设置/.test(text);
+    var tip = h('span', 'tp-tip' + (warn ? ' warn' : ''), '?');
+    tip.title = text;
+    labelEl.appendChild(tip);
+  }
+
   function addFieldControl(grid, def, cfg) {
     if (def.type === 'bool') {
       var cw = h('label', 'check tp-check');
@@ -454,16 +513,13 @@
       });
       cw.appendChild(cb);
       cw.appendChild(h('span', null, def.label));
+      attachTip(cw, fieldTipText(def));
       grid.appendChild(cw);
       return;
     }
     var row = h('div', 'tp-field');
     var lb = h('label', 'tp-label', def.label);
-    if (def.tip) {
-      var tip = h('span', 'tp-tip', '?');
-      tip.title = def.tip;
-      lb.appendChild(tip);
-    }
+    attachTip(lb, fieldTipText(def));
     row.appendChild(lb);
     var input;
     if (def.type === 'select') {
@@ -478,6 +534,36 @@
       input.value = String(cfg.fields[def.key]);
       input.addEventListener('change', function () {
         cfg.fields[def.key] = input.value;
+        notifyDirty(cfg);
+      });
+    } else if (def.type === 'percent255') {
+      // 界面按 0-100% 显示，配置中仍保存主程序使用的 0-255 暗度值
+      input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'num tp-input';
+      input.min = '0';
+      input.max = '100';
+      input.step = '1';
+      function rawToPct(raw) {
+        var n = parseFloat(raw);
+        if (!isFinite(n)) n = 0;
+        n = Math.max(0, Math.min(255, n));
+        return Math.round(n * 100 / 255);
+      }
+      input.value = String(rawToPct(cfg.fields[def.key]));
+      input.addEventListener('input', function () {
+        var pct = parseFloat(input.value);
+        if (!isFinite(pct)) return;
+        pct = Math.max(0, Math.min(100, pct));
+        cfg.fields[def.key] = Math.round(pct * 255 / 100);
+        notifyDirty(cfg);
+      });
+      input.addEventListener('change', function () {
+        var pct = parseFloat(input.value);
+        if (!isFinite(pct)) pct = 0;
+        pct = Math.round(Math.max(0, Math.min(100, pct)));
+        input.value = String(pct);
+        cfg.fields[def.key] = Math.round(pct * 255 / 100);
         notifyDirty(cfg);
       });
     } else if (def.type === 'int' || def.type === 'float') {
@@ -880,7 +966,9 @@
 
     var top = h('div', 'tp-top');
     var nameRow = h('div', 'tp-name-row');
-    nameRow.appendChild(h('label', 'tp-label', '主题包文件名'));
+    var nameLb = h('label', 'tp-label', '主题包文件名');
+    attachTip(nameLb, '导出的主题包文件名（不含扩展名）\n - 可用「随游戏切换主题」在名称后追加 _AppID');
+    nameRow.appendChild(nameLb);
     var nameIn = document.createElement('input');
     nameIn.type = 'text';
     nameIn.className = 'text tp-fn';
@@ -952,7 +1040,9 @@
 
     var descRow = h('div', 'tp-field');
     var descHead = h('div', 'tp-desc-head');
-    descHead.appendChild(h('label', 'tp-label', '主题简介（description）'));
+    var descLb = h('label', 'tp-label', '主题简介（description）');
+    attachTip(descLb, '显示在主题包简介中的说明文字\n - 可填写主题说明、作者署名等，支持换行\n - 打包时会自动转换为主程序识别的 \\n');
+    descHead.appendChild(descLb);
     var quickDescBtn = h('button', 'mini tp-quick-desc', '工程名填入简介');
     quickDescBtn.type = 'button';
     quickDescBtn.disabled = !!projIsDefault;
@@ -1011,7 +1101,11 @@
       var grid = h('div', 'tp-grid');
       slot.fields.forEach(function (def) { addFieldControl(grid, def, cfg); });
       var bgRow = h('div', 'tp-field');
-      bgRow.appendChild(h('label', 'tp-label', '背景文件名（同步到组）'));
+      var bgLb = h('label', 'tp-label', '背景文件名（同步到组）');
+      attachTip(bgLb, pack.type === 'startup'
+        ? '启动通知背景推荐分辨率 1230×396 或等比例图片\n - 动图 GIF 推荐分辨率 820×264'
+        : '通知背景推荐分辨率 1368×318 或等比例图片\n - 动图 GIF 推荐分辨率 912×212');
+      bgRow.appendChild(bgLb);
       var slotDoc = findSlot(M.doc(), slot.key);
       var bgIn = document.createElement('input');
       bgIn.type = 'text';
@@ -1087,6 +1181,12 @@
     if (def.type === 'select') {
       var n = parseInt(raw, 10);
       return isNaN(n) ? 0 : n;
+    }
+    if (def.type === 'percent255') {
+      var pv = parseFloat(raw);
+      if (isNaN(pv)) pv = 0;
+      pv = Math.max(0, Math.min(255, pv));
+      return Math.round(pv);
     }
     if (def.type === 'int' || def.type === 'float') {
       var v = parseFloat(raw);

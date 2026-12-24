@@ -281,9 +281,22 @@
   };
 
   /* ---------- 版本与更新日志 ---------- */
-  M.VERSION = '1.5.0';
+  M.VERSION = '1.6.0';
   M.BILIBILI = 'https://space.bilibili.com/6683028';
   M.CHANGELOG = [
+    {
+      v: '1.6.0',
+      date: '2026-12-24',
+      items: [
+        '图层添加按钮改为四列布局，图片 / 通知图按钮用柔和底色区分',
+        '边框移除「切角」并重新加入「底座」，底座造型更宽更扁，默认粗细 10 对齐原先 30 的体量；衬底新增切角、斜切、描边 3 种样式',
+        '氛围图层扩展至 18 种样式，新增气泡、花雨、闪电、镜头光晕、萤火、水光，并优化光雨可见度；支持拖动 / 方向键调整位置，光带 / 星轨 / 光雨支持角度调节',
+        '装饰图层扩展至 21 种样式，新增樱花角、枝叶角、竹影边、祥云角、盘龙角、星芒角、月牙边、雪花边、水晶角、羽翼角、徽章中饰',
+        '装饰新增「圆角适配」开关，边距接近 0 时自动贴合通知窗口 20px 圆角；左上 / 右上 / 左下 / 右下四个角饰可独立开关',
+        '预览通知标题图标改用 SNH 主程序原图的奖杯 / 铃铛图标',
+        '线条图层移除「珠链」，新增「光尘」'
+      ]
+    },
     {
       v: '1.5.0',
       date: '2026-12-22',
@@ -381,7 +394,7 @@
     });
   };
 
-  /* 某张组内图片对应的画布参数（w / h / bg）；基于 doc 继承其余字段，不复制 slots / overlay 引用 */
+  /* 某张组内图片对应的画布参数（w / h / bg）；基于 doc 继承其余字段，不复制 slots 引用 */
   M.canvasDoc = function (slot, doc) {
     doc = doc || M.doc();
     if (!doc) return doc;
@@ -419,8 +432,7 @@
           id: M.uid('sl'), key: s.key, label: s.label, file: s.file,
           w: tpl.w, h: tpl.h, bg: M.DEFAULT_BG, layers: []
         };
-      }),
-      overlay: { srcId: null, alpha: 0.45, visible: false }
+      })
     };
   };
 
@@ -485,7 +497,10 @@
       blur: 0,
       bright: 100,
       contrast: 100,
-      saturate: 100
+      saturate: 100,
+      hue: 0,
+      grain: 0,
+      vignette: 0
     };
   };
 
@@ -659,7 +674,7 @@
     ['sheen', '流光'],
     ['bevel', '立体'],
     ['relief', '浮雕'],
-    ['tech', '切角'],
+    ['pedestal', '底座'],
     ['corners', '角框'],
     ['cornerTabs', '包角'],
     ['ornate', '花饰'],
@@ -765,7 +780,6 @@
     ['double', '双线'],
     ['dashed', '虚线'],
     ['dotted', '点线'],
-    ['beads', '珠链'],
     ['glow', '发光'],
     ['neon', '霓虹'],
     ['star', '星饰'],
@@ -776,6 +790,7 @@
     ['fadeLeft', '左实右隐'],
     ['fadeRight', '右实左隐'],
     ['fadedash', '渐隐虚线'],
+    ['sparkdust', '光尘'],
     ['rainbow', '虹彩']
   ];
 
@@ -831,7 +846,10 @@
     ['up', '下实上隐'],
     ['radial', '径向柔化'],
     ['glass', '毛玻璃'],
-    ['soft', '柔边']
+    ['soft', '柔边'],
+    ['cut', '切角'],
+    ['slant', '斜切'],
+    ['outline', '描边']
   ];
 
   // 衬底专用深色配色：第一项墨黑为默认色
@@ -888,6 +906,117 @@
       }
     }
     return b;
+  };
+
+  /* ---------- 装饰图层：沿背景四周绘制边框纹样 ---------- */
+  M.DECO_STYLES = [
+    ['frame', '双线框'],
+    ['flourish', '卷草角'],
+    ['vine', '藤蔓花边'],
+    ['burst', '放射角'],
+    ['gem', '菱纹中饰'],
+    ['crest', '徽章中饰'],
+    ['chamfer', '切角框'],
+    ['filigree', '全周花边'],
+    ['celtic', '回纹结'],
+    ['glowline', '流光边'],
+    ['ribbon', '丝带边'],
+    ['sakura', '樱花角'],
+    ['leaf', '枝叶角'],
+    ['bamboo', '竹影边'],
+    ['cloud', '祥云角'],
+    ['dragon', '盘龙角'],
+    ['star', '星芒角'],
+    ['moon', '月牙边'],
+    ['snow', '雪花边'],
+    ['crystal', '水晶角'],
+    ['wings', '羽翼角']
+  ];
+
+  // 装饰角饰四角开关：返回 [左上, 右上, 左下, 右下] 的 0/1 状态，兼容旧值 4 / diag / diag2
+  M.decoCornerState = function (c) {
+    if (c === 'diag') return [1, 0, 0, 1];
+    if (c === 'diag2') return [0, 1, 1, 0];
+    if (typeof c === 'string' && /^[01]{4}$/.test(c)) {
+      return [Number(c.charAt(0)), Number(c.charAt(1)), Number(c.charAt(2)), Number(c.charAt(3))];
+    }
+    return [1, 1, 1, 1];
+  };
+
+  M.makeDecoLayer = function (doc, overrides) {
+    var d = {
+      id: M.uid('ly'),
+      type: 'deco',
+      name: '装饰',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      style: 'frame',
+      hex: '#d8b36a',
+      hex2: '#f4e2b0',
+      thick: 3,
+      size: 42,
+      inset: 12,
+      corners: '4',
+      round: true,
+      glow: 6
+    };
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) d[k] = overrides[k];
+      }
+    }
+    return d;
+  };
+
+  /* ---------- 氛围装饰图层：全画布光效 / 颗粒 / 自然天气 ---------- */
+  M.ATMOS_STYLES = [
+    ['bokeh', '光斑'],
+    ['dust', '星尘'],
+    ['beam', '光带'],
+    ['vignette', '暗角'],
+    ['glow', '柔光'],
+    ['grid', '光格'],
+    ['rings', '光环'],
+    ['streaks', '星轨'],
+    ['aurora', '极光'],
+    ['nebula', '星云'],
+    ['ripple', '波纹'],
+    ['rain', '光雨'],
+    ['bubbles', '气泡'],
+    ['petals', '花雨'],
+    ['lightning', '闪电'],
+    ['lens', '镜头光晕'],
+    ['fireflies', '萤火'],
+    ['caustics', '水光']
+  ];
+
+  M.makeAtmosLayer = function (doc, overrides) {
+    var a = {
+      id: M.uid('ly'),
+      type: 'atmos',
+      name: '氛围',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blend: 'normal',
+      style: 'bokeh',
+      hex: M.borderDefaultHex(),
+      hex2: '#ffffff',
+      density: 55,
+      size: 50,
+      angle: -32,
+      x: 0,
+      y: 0,
+      seed: 20261224
+    };
+    if (overrides) {
+      for (var k in overrides) {
+        if (Object.prototype.hasOwnProperty.call(overrides, k)) a[k] = overrides[k];
+      }
+    }
+    return a;
   };
 
   /* ---------- 文字图层 ---------- */
