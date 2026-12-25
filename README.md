@@ -3,7 +3,7 @@
 **SteamNotifierHooray 通知背景合成工具**：一个纯前端、无需安装的网页工具，用来制作 SteamNotifierHooray 的成就通知、好友通知、启动通知背景图，以及 1920×1080 的主题海报（封面）。
 
 - 在线使用：https://shimutx.github.io/snh-backdrop-studio/
-- 当前版本：**v1.6.0**
+- 当前版本：**v1.7.0**
 - 推荐浏览器：**Chrome / Edge** 最新版
 
 ## 功能特性
@@ -94,10 +94,22 @@
 ├── css/
 │   └── app.css       # 界面样式
 ├── js/
-│   ├── model.js      # 模板、参考线与数据模型
-│   ├── render.js     # 画布合成、通知图生成与图层绘制
-│   ├── themepack.js  # SNH 主题包配置弹窗与 ZIP 打包导出
-│   └── ui.js         # 界面交互、颜色面板、吸管与导入导出
+│   ├── model.js          # 模板、参考线与数据模型（含版本 / 更新日志）
+│   ├── render.js         # 渲染核心：颜色 / 文字测量 / 合成与选中框
+│   ├── render-image.js   # 图片图层、蒙版预设与扩图
+│   ├── render-border.js  # 边框图层
+│   ├── render-line.js    # 线条与衬底图层
+│   ├── render-deco.js    # 装饰图层（含自定义素材边框）
+│   ├── render-atmos.js   # 氛围图层
+│   ├── themepack.js      # SNH 主题包配置弹窗与 ZIP 打包导出
+│   ├── ui.js             # 界面核心：状态、图层列表、指针交互、导入导出、暂存、历史
+│   ├── ui-color.js       # 颜色工具、取色器、吸管与页面快照
+│   ├── ui-props.js       # 右侧属性面板
+│   ├── ui-text.js        # 文字图层、添加图层、复制粘贴、同步与通知选择
+│   ├── ui-ach.js         # 配置成就弹窗
+│   ├── ui-about.js       # 关于页与扩图弹窗
+│   ├── ui-frame.js       # 自定义装饰边框素材弹窗
+│   └── ui-boot.js        # 启动入口（DOMContentLoaded 后初始化）
 └── README.md
 ```
 

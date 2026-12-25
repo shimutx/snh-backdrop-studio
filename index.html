@@ -18,7 +18,7 @@
           <span>通知背景合成工具</span>
         </div>
         <div class="brand-side">
-          <span class="ver-chip" id="verChip">v1.6.0</span>
+          <span class="ver-chip" id="verChip">v1.7.0</span>
           <button class="brand-about" id="btnAbout" title="关于本工具、版本与更新日志">关于</button>
         </div>
       </div>
@@ -97,6 +97,7 @@
           <span class="vsep"></span>
           <button class="mini" id="btnUndo" title="撤销 (Ctrl+Z)">↶</button>
           <button class="mini" id="btnRedo" title="重做 (Ctrl+Shift+Z)">↷</button>
+          <button class="mini" id="btnHistory" title="历史版本快照：可回退到之前任意几步，防止误操作">历史</button>
         </div>
         <span class="vsep"></span>
         <div class="bar-group">
@@ -234,10 +235,23 @@
     </div>
   </div>
 
+  <div class="modal-mask" id="historyModal" hidden>
+    <div class="modal modal-history">
+      <header class="modal-head">
+        <div class="modal-title">历史版本快照<span class="ver-chip">可回退几步</span></div>
+        <button class="modal-x" id="historyClose" title="关闭 (Esc)">×</button>
+      </header>
+      <div class="modal-body">
+        <div class="history-hint">每次编辑后会自动记录快照；点击任意一条即可回退到该版本，回退后仍可用 ↷ 重做。</div>
+        <div class="history-list" id="historyList"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="aboutModal" hidden>
     <div class="modal modal-about">
       <header class="modal-head">
-        <div class="modal-title">关于 Backdrop Studio<span class="ver-chip" id="aboutVer">v1.6.0</span></div>
+        <div class="modal-title">关于 Backdrop Studio<span class="ver-chip" id="aboutVer">v1.7.0</span></div>
         <button class="modal-x" id="aboutClose" title="关闭 (Esc)">×</button>
       </header>
       <div class="modal-body" id="aboutBody"></div>
@@ -250,7 +264,19 @@
 
 <script src="js/model.js"></script>
 <script src="js/render.js"></script>
+<script src="js/render-image.js"></script>
+<script src="js/render-border.js"></script>
+<script src="js/render-line.js"></script>
+<script src="js/render-deco.js"></script>
+<script src="js/render-atmos.js"></script>
 <script src="js/themepack.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/ui-color.js"></script>
+<script src="js/ui-props.js"></script>
+<script src="js/ui-text.js"></script>
+<script src="js/ui-ach.js"></script>
+<script src="js/ui-about.js"></script>
+<script src="js/ui-frame.js"></script>
+<script src="js/ui-boot.js"></script>
 </body>
 </html>

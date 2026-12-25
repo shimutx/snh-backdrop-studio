@@ -124,6 +124,55 @@
     ['bottom', '底部淡出']
   ];
 
+  /* 图片蒙版预设：用笔刷 / 墨迹 / 撕纸 / 云雾形状把图片擦成透明，露出底层纯色或图片 */
+  M.IMAGE_MASKS = [
+    ['none', '无'],
+    ['brush', '笔刷擦除'],
+    ['spray', '喷溅雾化'],
+    ['ink', '泼墨墨迹'],
+    ['inkbleed', '墨染晕开'],
+    ['drip', '墨滴流淌'],
+    ['torn', '撕纸毛边'],
+    ['deckle', '手工毛边'],
+    ['diagonal', '斜向切边'],
+    ['wave', '波浪边'],
+    ['foam', '浪花'],
+    ['sword', '剑影'],
+    ['flame', '烈焰'],
+    ['feather', '羽毛边'],
+    ['petal', '花瓣边'],
+    ['star', '星芒'],
+    ['cloud', '云雾柔边'],
+    ['fog', '浓雾渐隐'],
+    ['smoke', '烟雾消散'],
+    ['halftone', '网点溶解'],
+    ['pixel', '像素溶解']
+  ];
+  M.IMAGE_MASK_EDGES = [
+    ['left', '左侧擦除'],
+    ['right', '右侧擦除'],
+    ['top', '顶部擦除'],
+    ['bottom', '底部擦除']
+  ];
+  M.emptyImageMask = function () {
+    return { preset: 'none', edge: 'left', size: 42, offset: 0, feather: 30, rough: 55, seed: 7, invert: false, strokes: [] };
+  };
+  M.ensureImageMask = function (L) {
+    if (!L.mask || typeof L.mask !== 'object') L.mask = M.emptyImageMask();
+    var m = L.mask;
+    var d = M.emptyImageMask();
+    if (typeof m.preset !== 'string') m.preset = d.preset;
+    if (typeof m.edge !== 'string') m.edge = d.edge;
+    if (typeof m.size !== 'number' || !isFinite(m.size)) m.size = d.size;
+    if (typeof m.offset !== 'number' || !isFinite(m.offset)) m.offset = d.offset;
+    if (typeof m.feather !== 'number' || !isFinite(m.feather)) m.feather = d.feather;
+    if (typeof m.rough !== 'number' || !isFinite(m.rough)) m.rough = d.rough;
+    if (typeof m.seed !== 'number' || !isFinite(m.seed)) m.seed = d.seed;
+    if (typeof m.invert !== 'boolean') m.invert = false;
+    if (!Array.isArray(m.strokes)) m.strokes = [];
+    return m;
+  };
+
   /* ---------- 状态 ---------- */
   M.state = {
     templateId: 'achievement',
@@ -281,9 +330,20 @@
   };
 
   /* ---------- 版本与更新日志 ---------- */
-  M.VERSION = '1.6.0';
+  M.VERSION = '1.7.0';
   M.BILIBILI = 'https://space.bilibili.com/6683028';
   M.CHANGELOG = [
+    {
+      v: '1.7.0',
+      date: '2026-12-25',
+      items: [
+        '新增图层分组：可拖放图层移入 / 移出分组，组内图层连续不穿插并一体化包裹显示',
+        '分组支持展开 / 收起、整组拖动切换图层顺序、整组「可视 / 隐藏」，可在右侧操作栏重命名分组',
+        '多选含锁定图层也可编组；对齐 / 等距分布遇到锁定图层会提示先解锁',
+        '图片图层新增 20 种预设蒙版（笔刷、泼墨、撕纸、剑影、烈焰、羽毛、花瓣、星芒、云雾、网点等），支持擦除方向 / 范围 / 位置 / 羽化 / 粗糙强度调节、反转与重置、换一组笔触，并可在画布上局部补刷擦除或恢复保留',
+        '新增历史版本快照：自动记录编辑步骤，可回退到旧版本并支持重做'
+      ]
+    },
     {
       v: '1.6.0',
       date: '2026-12-24',
@@ -494,6 +554,7 @@
       flipX: false,
       flipY: false,
       fade: { edge: 'none', size: 30 },
+      mask: M.emptyImageMask(),
       blur: 0,
       bright: 100,
       contrast: 100,
@@ -1163,7 +1224,7 @@
     });
   };
 
-  /* ---------- 撤销历史 ---------- */
+  /* ---------- 撤销历史 / 历史快照 ---------- */
   var hist = { undo: [], redo: [], pending: null };
   var MAX_HISTORY = 60;
 
@@ -1171,14 +1232,20 @@
     return JSON.stringify(M.state.docs);
   };
 
-  M.beginEdit = function () {
-    if (hist.pending === null) hist.pending = M.snapshot();
+  M.beginEdit = function (label) {
+    if (hist.pending === null) {
+      hist.pending = {
+        snap: M.snapshot(),
+        label: typeof label === 'string' && label ? label : '编辑',
+        time: Date.now()
+      };
+    }
   };
 
   M.endEdit = function () {
     if (hist.pending === null) return false;
     var cur = M.snapshot();
-    var changed = cur !== hist.pending;
+    var changed = cur !== hist.pending.snap;
     if (changed) {
       hist.undo.push(hist.pending);
       if (hist.undo.length > MAX_HISTORY) hist.undo.shift();
@@ -1194,17 +1261,18 @@
 
   M.undo = function () {
     if (!hist.undo.length) return false;
-    var cur = M.snapshot();
-    hist.redo.push(cur);
-    M.state.docs = JSON.parse(hist.undo.pop());
+    var entry = hist.undo.pop();
+    hist.redo.push({ snap: M.snapshot(), label: entry.label || '编辑', time: Date.now() });
+    M.state.docs = JSON.parse(entry.snap);
     M.repairSelection();
     return true;
   };
 
   M.redo = function () {
     if (!hist.redo.length) return false;
-    hist.undo.push(M.snapshot());
-    M.state.docs = JSON.parse(hist.redo.pop());
+    var entry = hist.redo.pop();
+    hist.undo.push({ snap: M.snapshot(), label: entry.label || '编辑', time: Date.now() });
+    M.state.docs = JSON.parse(entry.snap);
     M.repairSelection();
     return true;
   };
@@ -1221,6 +1289,32 @@
     hist.undo.length = 0;
     hist.redo.length = 0;
     hist.pending = null;
+  };
+
+  // 历史快照列表：按时间顺序从旧到新，最后一项为「当前」
+  M.historyList = function () {
+    var out = [];
+    for (var i = 0; i < hist.undo.length; i++) {
+      out.push({ index: i, label: hist.undo[i].label || '编辑', time: hist.undo[i].time || 0, current: false });
+    }
+    out.push({ index: hist.undo.length, label: '当前状态', time: 0, current: true });
+    return out;
+  };
+
+  // 点击历史快照回退到对应版本
+  M.restoreSnapshot = function (index) {
+    var n = hist.undo.length;
+    if (index < 0 || index >= n) return false;
+    var target = hist.undo[index];
+    var curSnap = M.snapshot();
+    // 后续状态全部转为可重做记录（栈顶为紧接着下一步）
+    var nextRedo = [{ snap: curSnap, label: target.label || '编辑', time: Date.now() }];
+    for (var k = n - 1; k > index; k--) nextRedo.push(hist.undo[k]);
+    hist.redo = nextRedo;
+    hist.undo = hist.undo.slice(0, index);
+    M.state.docs = JSON.parse(target.snap);
+    M.repairSelection();
+    return true;
   };
 
   M.repairSelection = function () {
