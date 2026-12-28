@@ -301,18 +301,18 @@
     return { x: x, y: y, w: w, h: h };
   }
 
-  function fadeGradientFor(c, L, r) {
+  function fadeGradientFor(c, L, r, side) {
     var k = Math.max(0, Math.min(100, L.fade.size)) / 100;
     var g;
-    if (L.fade.edge === 'left') {
+    if (side === 'left') {
       g = c.createLinearGradient(r.x, 0, r.x + r.w * k, 0);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(1, 'rgba(0,0,0,1)');
-    } else if (L.fade.edge === 'right') {
+    } else if (side === 'right') {
       g = c.createLinearGradient(r.x + r.w, 0, r.x + r.w * (1 - k), 0);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(1, 'rgba(0,0,0,1)');
-    } else if (L.fade.edge === 'top') {
+    } else if (side === 'top') {
       g = c.createLinearGradient(0, r.y, 0, r.y + r.h * k);
       g.addColorStop(0, 'rgba(0,0,0,0)');
       g.addColorStop(1, 'rgba(0,0,0,1)');
@@ -1521,7 +1521,8 @@
     var filter = buildFilter(L);
     var grain = Math.max(0, Math.min(100, Number(L.grain) || 0));
     var vig = Math.max(0, Math.min(100, Number(L.vignette) || 0));
-    var fading = L.fade && L.fade.edge !== 'none' && L.fade.size > 0;
+    var fadeSides = L.fade ? M.fadeSides(L) : null;
+    var fading = !!(fadeSides && (fadeSides.left || fadeSides.right || fadeSides.top || fadeSides.bottom) && L.fade.size > 0);
     var maskOn = imageMaskOn(L);
     var vis = (fading || maskOn) ? visibleRect(L, doc) : null;
     var needFade = fading && !!vis;
@@ -1545,10 +1546,17 @@
 
     if (needMask) applyImageMask(tc, L, vis);
     if (needFade) {
+      var fadeList = [];
+      if (fadeSides.left) fadeList.push('left');
+      if (fadeSides.right) fadeList.push('right');
+      if (fadeSides.top) fadeList.push('top');
+      if (fadeSides.bottom) fadeList.push('bottom');
       tc.save();
       tc.globalCompositeOperation = 'destination-in';
-      tc.fillStyle = fadeGradientFor(tc, L, vis);
-      tc.fillRect(0, 0, doc.w, doc.h);
+      for (var fsi = 0; fsi < fadeList.length; fsi++) {
+        tc.fillStyle = fadeGradientFor(tc, L, vis, fadeList[fsi]);
+        tc.fillRect(0, 0, doc.w, doc.h);
+      }
       tc.restore();
     }
     if (needLayerMask) {

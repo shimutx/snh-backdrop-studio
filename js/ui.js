@@ -32,9 +32,6 @@
   M.endEdit = function () {
     var changed = baseEndEdit.apply(M, arguments);
     if (changed) {
-      if (M.takeHistoryTrimmed && M.takeHistoryTrimmed() > 0) {
-        warnThrottled('histtrim', '历史快照占用较大，已自动清理较早的快照以防卡顿；重要版本请用「保存工程」备份');
-      }
       autosave();
     }
     return changed;
@@ -3298,9 +3295,22 @@
       { label: '角度归零', run: function () { L.rot = 0; } }
     ]));
 
-    b.body.appendChild(selectRow('边缘淡出', M.FADE_EDGES, L.fade.edge, function (v) {
-      L.fade.edge = v;
-    }, '边缘淡出：让图片一侧逐渐透明，用来把两张图「无缝」接在一起，比纯色遮罩更自然。'));
+    // 边缘淡出：四个方向可同时开启，多个方向叠加时角落按两边共同淡出
+    var fadeSidesCur = M.fadeSides(L);
+    L.fade.sides = fadeSidesCur;
+    function syncFadeEdge() {
+      var order = ['left', 'right', 'top', 'bottom'];
+      L.fade.edge = 'none';
+      for (var fi = 0; fi < order.length; fi++) {
+        if (L.fade.sides[order[fi]]) { L.fade.edge = order[fi]; break; }
+      }
+    }
+    b.body.appendChild(btnRow([
+      { label: fadeSidesCur.left ? '左侧淡出 ✓' : '左侧淡出', on: fadeSidesCur.left, run: function () { L.fade.sides.left = !L.fade.sides.left; syncFadeEdge(); } },
+      { label: fadeSidesCur.right ? '右侧淡出 ✓' : '右侧淡出', on: fadeSidesCur.right, run: function () { L.fade.sides.right = !L.fade.sides.right; syncFadeEdge(); } },
+      { label: fadeSidesCur.top ? '顶部淡出 ✓' : '顶部淡出', on: fadeSidesCur.top, run: function () { L.fade.sides.top = !L.fade.sides.top; syncFadeEdge(); } },
+      { label: fadeSidesCur.bottom ? '底部淡出 ✓' : '底部淡出', on: fadeSidesCur.bottom, run: function () { L.fade.sides.bottom = !L.fade.sides.bottom; syncFadeEdge(); } }
+    ]));
 
     b.body.appendChild(sliderRow({
       label: '淡出范围',

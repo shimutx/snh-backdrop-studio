@@ -124,6 +124,17 @@
     ['bottom', '底部淡出']
   ];
 
+  // 解析图片图层的边缘淡出方向：四个方向可同时开启；旧数据仅记录 L.fade.edge 时仍兼容
+  M.fadeSides = function (L) {
+    var f = (L && L.fade) || {};
+    var s = f.sides;
+    var any = s && (s.left || s.right || s.top || s.bottom);
+    if (any) return { left: !!s.left, right: !!s.right, top: !!s.top, bottom: !!s.bottom };
+    var out = { left: false, right: false, top: false, bottom: false };
+    if (f.edge && f.edge !== 'none' && out[f.edge] !== undefined) out[f.edge] = true;
+    return out;
+  };
+
   /* 图片蒙版预设：用笔刷 / 墨迹 / 撕纸 / 云雾形状把图片擦成透明，露出底层纯色或图片 */
   M.IMAGE_MASKS = [
     ['none', '无'],
@@ -593,7 +604,7 @@
       rot: 0,
       flipX: false,
       flipY: false,
-      fade: { edge: 'none', size: 30 },
+      fade: { edge: 'none', size: 30, sides: { left: false, right: false, top: false, bottom: false } },
       mask: M.emptyImageMask(),
       asMask: false,
       maskInvert: false,
