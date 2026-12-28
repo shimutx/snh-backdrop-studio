@@ -274,10 +274,19 @@
   function paintImage(c, L, rec) {
     var w = rec.w * L.sx;
     var h = rec.h * L.sy;
+    var rad = Math.max(0, Number(L.radius) || 0);
     c.translate(L.x, L.y);
     c.rotate(((L.rot || 0) * Math.PI) / 180);
+    if (rad > 0) {
+      var rr = Math.min(rad, Math.abs(w) / 2, Math.abs(h) / 2);
+      c.save();
+      c.beginPath();
+      roundRect(c, -w / 2, -h / 2, w, h, rr);
+      c.clip();
+    }
     c.scale(L.flipX ? -1 : 1, L.flipY ? -1 : 1);
     c.drawImage(rec.el, -w / 2, -h / 2, w, h);
+    if (rad > 0) c.restore();
   }
 
   // 淡出基准 = 图层与画布的可见交集，保证「淡出范围」始终作用在看得见的部分
@@ -1411,6 +1420,46 @@
     tc.restore();
   }
 
+  /* ---------- 图片蒙版图层：开启「作为图片蒙版」的图片图层用自身透明通道裁剪目标图层 ---------- */
+  var layerMaskCache = {};
+  var layerMaskKeys = [];
+
+  function layerMaskCanvas(L, doc) {
+    var key = [L.srcId, Math.round(L.x), Math.round(L.y), Math.round((Number(L.sx) || 1) * 1000),
+      Math.round((Number(L.sy) || 1) * 1000), Math.round(L.rot || 0), L.flipX ? 1 : 0, L.flipY ? 1 : 0,
+      L.maskInvert ? 1 : 0, doc.w, doc.h].join('|');
+    if (Object.prototype.hasOwnProperty.call(layerMaskCache, key)) return layerMaskCache[key];
+    var rec = M.imgOf(L.srcId);
+    if (!rec || !rec.el) return null;
+    var base = makeCanvas(doc.w, doc.h);
+    var bc = base.getContext('2d');
+    bc.setTransform(1, 0, 0, 1, 0, 0);
+    bc.clearRect(0, 0, doc.w, doc.h);
+    bc.save();
+    bc.imageSmoothingEnabled = true;
+    paintImage(bc, L, rec);
+    bc.restore();
+    var out = base;
+    if (L.maskInvert) {
+      out = makeCanvas(doc.w, doc.h);
+      var oc = out.getContext('2d');
+      oc.setTransform(1, 0, 0, 1, 0, 0);
+      oc.clearRect(0, 0, doc.w, doc.h);
+      oc.fillStyle = '#ffffff';
+      oc.fillRect(0, 0, doc.w, doc.h);
+      oc.globalCompositeOperation = 'destination-out';
+      oc.drawImage(base, 0, 0);
+      oc.globalCompositeOperation = 'source-over';
+    }
+    layerMaskCache[key] = out;
+    layerMaskKeys.push(key);
+    while (layerMaskKeys.length > 16) {
+      var oldKey = layerMaskKeys.shift();
+      if (oldKey !== key) delete layerMaskCache[oldKey];
+    }
+    return out;
+  }
+
   // 属性面板用的小样：深色底上的暖色示意图片，按预设擦出透明
   R.drawImageMaskSample = function (canvas, preset, edge) {
     if (!canvas) return;
@@ -1463,9 +1512,11 @@
     c.drawImage(t, 0, 0);
   };
 
-  function drawImageLayer(ctx, L, doc) {
+  function drawImageLayer(ctx, L, doc, slot) {
     var rec = M.imgOf(L.srcId);
     if (!rec) return;
+    var layerMasks = slot ? M.maskLayersFor(slot, L) : [];
+    var needLayerMask = layerMasks.length > 0;
 
     var filter = buildFilter(L);
     var grain = Math.max(0, Math.min(100, Number(L.grain) || 0));
@@ -1476,7 +1527,7 @@
     var needFade = fading && !!vis;
     var needMask = maskOn && !!vis;
 
-    if (!filter && !grain && !vig && !needFade && !needMask) {
+    if (!filter && !grain && !vig && !needFade && !needMask && !needLayerMask) {
       ctx.save();
       paintImage(ctx, L, rec);
       ctx.restore();
@@ -1499,6 +1550,17 @@
       tc.fillStyle = fadeGradientFor(tc, L, vis);
       tc.fillRect(0, 0, doc.w, doc.h);
       tc.restore();
+    }
+    if (needLayerMask) {
+      for (var lmi = 0; lmi < layerMasks.length; lmi++) {
+        var lmc = layerMaskCanvas(layerMasks[lmi], doc);
+        if (!lmc) continue;
+        tc.save();
+        tc.globalCompositeOperation = 'destination-in';
+        tc.imageSmoothingEnabled = true;
+        tc.drawImage(lmc, 0, 0);
+        tc.restore();
+      }
     }
     if (grain > 0) {
       tc.save();
@@ -5333,7 +5395,8 @@
       ctx.fillStyle = gradientOf(ctx, L);
       ctx.fillRect(0, 0, doc.w, doc.h);
     } else if (L.type === 'image') {
-      drawImageLayer(ctx, L, doc);
+      // 作为图片蒙版使用的图层不直接绘制自身，只在绘制其目标图层时作为透明遮罩生效
+      if (!L.asMask) drawImageLayer(ctx, L, doc, opts && opts.slot);
     } else if (L.type === 'border') {
       // 导出背景时，贴合图标的边框向内补画 1px（缩在图标下方），避免程序缩放取整产生漏光缝隙
       var lip = (opts && opts.borderInset > 0 && M.borderFitsIcon(L, doc)) ? (Number(opts.borderInset) || 0) : 0;
@@ -5358,8 +5421,9 @@
     var fctx = full.getContext('2d');
     fctx.setTransform(1, 0, 0, 1, 0, 0);
     fctx.clearRect(0, 0, doc.w, doc.h);
+    var psopt = { slot: { layers: layers } };
     for (var i = 0; i < layers.length; i++) {
-      if (layers[i] && layers[i].visible) drawLayer(fctx, layers[i], doc);
+      if (layers[i] && layers[i].visible) drawLayer(fctx, layers[i], doc, psopt);
     }
     var W = doc.w;
     var H = doc.h;
@@ -5395,8 +5459,9 @@
     ctx.fillRect(0, 0, doc.w, doc.h);
     // 数组末尾 = 图层列表最上面 = 最后绘制，与 PS 的层叠关系一致
     var layers = slot.layers;
+    var dopt = { borderInset: opts && opts.borderInset, slot: slot };
     for (var i = 0; i < layers.length; i++) {
-      if (layers[i].visible) drawLayer(ctx, layers[i], doc, opts);
+      if (layers[i].visible) drawLayer(ctx, layers[i], doc, dopt);
     }
     return cv;
   }
@@ -5977,6 +6042,17 @@
 
     ctx.save();
     ctx.setLineDash([]);
+
+    // 选中的图片蒙版图层：编辑视图里半透明显示自身轮廓，方便定位与调整遮挡范围（导出不包含）
+    if (L.type === 'image' && L.asMask && L.visible) {
+      var mrec = M.imgOf(L.srcId);
+      if (mrec && mrec.el) {
+        ctx.save();
+        ctx.globalAlpha = 0.32;
+        paintImage(ctx, L, mrec);
+        ctx.restore();
+      }
+    }
 
     // 多选：逐个图层淡框 + 整体外框与变换手柄
     var selected = M.selectedLayers ? M.selectedLayers() : [];

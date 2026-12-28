@@ -1263,7 +1263,13 @@
       toast('已导出主题包 ' + fname);
       closeDialog();
     }).catch(function (err) {
-      toast('主题包导出失败：' + (err && err.message ? err.message : '未知错误'), 'err');
+      var detail = err && err.message ? err.message : '未知错误';
+      var tip = /内存|memory|quota|allocation/i.test(detail)
+        ? '（可能是内存不足：可减少图片尺寸或关闭其他标签页后重试）'
+        : /编码|encode|canvas|toBlob|toDataURL/i.test(detail)
+          ? '（图片编码失败：可先尝试「导出当前」保存 PNG，检查图片是否正常后再重试）'
+          : '（可先尝试单独「导出当前」保存图片，或保存工程后刷新页面重试）';
+      toast('主题包导出失败：' + detail + tip, 'err');
     });
   }
 

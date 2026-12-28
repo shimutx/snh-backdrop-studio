@@ -173,6 +173,35 @@
     return m;
   };
 
+  // 图片蒙版图层：开启 asMask 的图片图层不再直接显示，而是用自身透明通道裁剪目标图片图层
+  M.maskTargetOf = function (slot, maskLayer) {
+    if (!slot || !maskLayer || maskLayer.type !== 'image' || !maskLayer.asMask) return null;
+    var layers = slot.layers || [];
+    var i = layers.indexOf(maskLayer);
+    if (i < 0) return null;
+    var tid = maskLayer.maskTargetId || '';
+    if (tid) {
+      for (var k = 0; k < layers.length; k++) {
+        var t = layers[k];
+        if (t && t.id === tid && t !== maskLayer && t.type === 'image' && !t.asMask) return t;
+      }
+    }
+    for (var j = i - 1; j >= 0; j--) {
+      var b = layers[j];
+      if (b && b.type === 'image' && !b.asMask) return b;
+    }
+    return null;
+  };
+  M.maskLayersFor = function (slot, target) {
+    var out = [];
+    if (!slot || !target || !slot.layers) return out;
+    for (var i = 0; i < slot.layers.length; i++) {
+      var L = slot.layers[i];
+      if (L && L.type === 'image' && L.asMask && L.visible !== false && M.maskTargetOf(slot, L) === target) out.push(L);
+    }
+    return out;
+  };
+
   /* ---------- 状态 ---------- */
   M.state = {
     templateId: 'achievement',
@@ -330,9 +359,20 @@
   };
 
   /* ---------- 版本与更新日志 ---------- */
-  M.VERSION = '1.7.0';
+  M.VERSION = '1.8.0';
   M.BILIBILI = 'https://space.bilibili.com/6683028';
   M.CHANGELOG = [
+    {
+      v: '1.8.0',
+      date: '2026-12-28',
+      items: [
+        '图片图层新增「作为图片蒙版」开关：开启后该图片图层变成蒙版，用自身透明通道裁剪目标图片（不透明处显示、透明处隐藏），默认作用于下方最近的图片图层并可指定目标；支持反向（只在透明处显示），可像普通图片一样移动 / 缩放 / 旋转蒙版来调整遮挡范围，并随工程保存',
+        '首次使用新增新手引导（仅首次显示、不重复打扰），「关于」中可随时重新观看；图片图层「调整」新增圆角裁切',
+        '吸附增强：拖动 / 缩放时同时吸附参考位（图标与文字框），并支持两侧等距居中吸附；按住 Alt 临时关闭吸附',
+        '图层管理：图层列表支持右键菜单（复制 / 粘贴 / 原地复制 / 删除 / 锁定 / 显示隐藏 / 不同步 / 转为蒙版），可给图层设置颜色标签；选中作为蒙版的图片图层时画布会半透明显示蒙版轮廓',
+        '容错与性能保护：自动暂存失败、图片读取失败、主题包导出失败会给出明确原因与建议；历史快照占用过大时自动清理较早快照，大工程 / 大图会提示性能风险'
+      ]
+    },
     {
       v: '1.7.0',
       date: '2026-12-25',
@@ -555,13 +595,17 @@
       flipY: false,
       fade: { edge: 'none', size: 30 },
       mask: M.emptyImageMask(),
+      asMask: false,
+      maskInvert: false,
+      maskTargetId: '',
       blur: 0,
       bright: 100,
       contrast: 100,
       saturate: 100,
       hue: 0,
       grain: 0,
-      vignette: 0
+      vignette: 0,
+      radius: 0
     };
   };
 
@@ -1204,7 +1248,7 @@
         resolve(rec);
       };
       im.onerror = function () {
-        reject(new Error('图片解码失败'));
+        reject(new Error('图片解码失败：' + (name || '图片') + '（文件可能已损坏或格式不受支持，建议转为 PNG / JPG 后重试）'));
       };
       im.src = src;
     });
@@ -1218,7 +1262,7 @@
         M.addImageFromSrc(fr.result, name).then(resolve, reject);
       };
       fr.onerror = function () {
-        reject(new Error('读取失败：' + (file.name || '文件')));
+        reject(new Error('读取图片失败：' + (file.name || '文件') + '（文件可能被占用、已移动或没有读取权限）'));
       };
       fr.readAsDataURL(file);
     });
@@ -1227,6 +1271,25 @@
   /* ---------- 撤销历史 / 历史快照 ---------- */
   var hist = { undo: [], redo: [], pending: null };
   var MAX_HISTORY = 60;
+  // 历史快照总字符上限：超出后自动丢弃较早的快照，避免大工程长时间编辑后占满内存
+  var MAX_HISTORY_CHARS = 12000000;
+  var histTrimmed = 0;
+
+  function histTotalChars() {
+    var total = 0;
+    var i;
+    for (i = 0; i < hist.undo.length; i++) total += (hist.undo[i].snap || '').length;
+    for (i = 0; i < hist.redo.length; i++) total += (hist.redo[i].snap || '').length;
+    return total;
+  }
+
+  function pruneHistory() {
+    while ((hist.undo.length > MAX_HISTORY || histTotalChars() > MAX_HISTORY_CHARS) && hist.undo.length > 1) {
+      hist.undo.shift();
+      histTrimmed++;
+    }
+    while (hist.redo.length > MAX_HISTORY) hist.redo.shift();
+  }
 
   M.snapshot = function () {
     return JSON.stringify(M.state.docs);
@@ -1248,8 +1311,8 @@
     var changed = cur !== hist.pending.snap;
     if (changed) {
       hist.undo.push(hist.pending);
-      if (hist.undo.length > MAX_HISTORY) hist.undo.shift();
       hist.redo.length = 0;
+      pruneHistory();
     }
     hist.pending = null;
     return changed;
@@ -1272,9 +1335,27 @@
     if (!hist.redo.length) return false;
     var entry = hist.redo.pop();
     hist.undo.push({ snap: M.snapshot(), label: entry.label || '编辑', time: Date.now() });
+    pruneHistory();
     M.state.docs = JSON.parse(entry.snap);
     M.repairSelection();
     return true;
+  };
+
+  M.historyInfo = function () {
+    return {
+      count: hist.undo.length,
+      redo: hist.redo.length,
+      chars: histTotalChars(),
+      limit: MAX_HISTORY,
+      charLimit: MAX_HISTORY_CHARS
+    };
+  };
+
+  // 自检 / 界面提示用：取出并清零「因占用过大而自动清理较早快照」的计数
+  M.takeHistoryTrimmed = function () {
+    var n = histTrimmed;
+    histTrimmed = 0;
+    return n;
   };
 
   M.canUndo = function () {
@@ -1289,6 +1370,7 @@
     hist.undo.length = 0;
     hist.redo.length = 0;
     hist.pending = null;
+    histTrimmed = 0;
   };
 
   // 历史快照列表：按时间顺序从旧到新，最后一项为「当前」

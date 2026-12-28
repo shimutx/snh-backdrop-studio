@@ -16,6 +16,7 @@
   var syncers = [];
   var autosaveTimer = 0;
   var rafId = 0;
+  var perfWarnAt = {};
   var LS_KEY = 'snh_backdrop_studio_v2';
   var AUTOSAVE_DELAY = 350;
   var LS_MAX_CHARS = 3500000;
@@ -30,7 +31,12 @@
   var baseEndEdit = M.endEdit;
   M.endEdit = function () {
     var changed = baseEndEdit.apply(M, arguments);
-    if (changed) autosave();
+    if (changed) {
+      if (M.takeHistoryTrimmed && M.takeHistoryTrimmed() > 0) {
+        warnThrottled('histtrim', '历史快照占用较大，已自动清理较早的快照以防卡顿；重要版本请用「保存工程」备份');
+      }
+      autosave();
+    }
     return changed;
   };
   var aspectLock = true;   // 缩放锁：开启时拖动缩放手柄与输入 W/H 都保持等比
@@ -181,6 +187,12 @@
 
       card.addEventListener('click', function () {
         selectSlot(slot.id);
+      });
+      card.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (M.state.activeSlotId !== slot.id) selectSlot(slot.id);
+        openSlotCtxMenu(e.clientX, e.clientY, slot);
       });
 
       // 拖动排序：与图层列表一致，拖到目标卡片上半 / 下半决定插入到前 / 后
@@ -499,7 +511,9 @@
     var row = h('div', 'layer' + (selectedIds.indexOf(L.id) >= 0 ? ' on' : '') + (L.visible ? '' : ' hidden') + (L.locked ? ' locked' : '') + (L.noSync ? ' nosync' : '') + (L.groupId ? ' in-group' : ''));
     var tag = h('span', 'ltype' + (L.type === 'gradient' ? ' g' : L.type === 'solid' ? ' s' : L.type === 'border' ? ' b' : L.type === 'line' ? ' l' : L.type === 'backdrop' ? ' u' : L.type === 'atmos' ? ' n' : L.type === 'deco' ? ' d' : L.type === 'text' ? ' t' : ''), KIND_TAG[L.type]);
     row.appendChild(tag);
+    if (L.colorTag) row.appendChild(h('span', 'lcolor c-' + L.colorTag));
     row.appendChild(h('span', 'lname', L.name || KIND[L.type]));
+    if (L.type === 'image' && L.asMask) row.appendChild(h('span', 'lmask-tag', '蒙版'));
 
     // 小锁：位于显示 / 隐藏按钮左侧
     var lockBtn = h('button', 'lbtn lock' + (L.locked ? ' on' : ''));
@@ -552,6 +566,13 @@
       else if (e.shiftKey) rangeSelectLayer(L.id);
       else selectLayer(L.id);
     });
+    row.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var sels = M.state.selectedLayerIds || [];
+      if (sels.indexOf(L.id) < 0) selectLayer(L.id);
+      openLayerCtxMenu(e.clientX, e.clientY, L);
+    });
 
     // 拖动排序（锁定的图层不可拖动；拖入分组会加入组，拖到非组行会移出分组）
     row.draggable = !L.locked;
@@ -599,6 +620,165 @@
     });
 
     return row;
+  }
+
+  /* ---------- 图层右键菜单 / 颜色标签 ---------- */
+  var LAYER_COLORS = [
+    ['red', '红色', '#ff6b6b'], ['orange', '橙色', '#ff9f43'], ['yellow', '黄色', '#ffd166'],
+    ['green', '绿色', '#5bd38b'], ['blue', '蓝色', '#5b9dff'], ['purple', '紫色', '#a78bfa'],
+    ['pink', '粉色', '#f472b6']
+  ];
+  var layerCtxEl = null;
+
+  function closeLayerCtxMenu() {
+    if (layerCtxEl && layerCtxEl.parentNode) layerCtxEl.parentNode.removeChild(layerCtxEl);
+    layerCtxEl = null;
+  }
+
+  function openLayerCtxMenu(x, y, L) {
+    closeLayerCtxMenu();
+    var menu = h('div', 'ctx-menu');
+    menu.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    menu.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); });
+    function addItem(label, fn, opt) {
+      var it = h('button', 'ctx-item' + (opt && opt.danger ? ' danger' : '') + (opt && opt.disabled ? ' disabled' : ''), label);
+      it.type = 'button';
+      if (opt && opt.disabled) it.disabled = true;
+      it.addEventListener('click', function (e) {
+        e.stopPropagation();
+        closeLayerCtxMenu();
+        fn();
+      });
+      menu.appendChild(it);
+    }
+    function addSep() { menu.appendChild(h('div', 'ctx-sep')); }
+
+    addItem('重命名…', function () {
+      var raw = window.prompt('重命名图层', L.name || KIND[L.type]);
+      if (raw === null) return;
+      var nv = String(raw).trim();
+      M.beginEdit('重命名图层');
+      L.name = nv || KIND[L.type];
+      M.endEdit();
+      refreshLayers();
+      refreshProps();
+      autosave();
+    });
+    addSep();
+    addItem('复制数据', function () { copyLayer(); });
+    addItem('原地复制', function () { duplicateLayer(); });
+    addItem('粘贴为新图层', function () { pasteLayer(false); }, { disabled: !layerClip.length });
+    addItem('删除图层', function () { deleteLayer(L.id); }, { danger: true });
+    addSep();
+    addItem(L.locked ? '解锁图层' : '锁定图层', function () { toggleLock(L); });
+    addItem(L.visible ? '隐藏图层' : '显示图层', function () {
+      M.beginEdit();
+      L.visible = !L.visible;
+      M.endEdit();
+      refreshLayers();
+      refreshThumbs();
+      R.paint();
+      autosave();
+    });
+    addItem(L.noSync ? '取消不同步' : '设为不同步', function () { toggleNoSync(L); });
+    if (L.type === 'image') {
+      addItem(L.asMask ? '取消图片蒙版' : '作为图片蒙版', function () {
+        M.beginEdit('图片蒙版');
+        if (!L.asMask) {
+          L.asMask = true;
+          if (typeof L.maskInvert !== 'boolean') L.maskInvert = false;
+          if (typeof L.maskTargetId !== 'string') L.maskTargetId = '';
+        } else {
+          L.asMask = false;
+        }
+        M.endEdit();
+        R.invalidate();
+        refreshLayers();
+        refreshThumbs();
+        refreshProps();
+        R.paint();
+        autosave();
+      });
+    }
+    addSep();
+    menu.appendChild(h('div', 'ctx-title', '颜色标签'));
+    var sw = h('div', 'ctx-swatches');
+    function addSwatch(key, title, color) {
+      var b = h('button', 'ctx-swatch' + (!key ? ' none' : '') + ((L.colorTag || '') === key ? ' on' : ''));
+      b.type = 'button';
+      b.title = title;
+      if (color) b.style.background = color;
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        closeLayerCtxMenu();
+        M.beginEdit('图层颜色标签');
+        L.colorTag = key;
+        M.endEdit();
+        refreshLayers();
+        autosave();
+      });
+      sw.appendChild(b);
+    }
+    addSwatch('', '无标签颜色', '');
+    for (var ci = 0; ci < LAYER_COLORS.length; ci++) {
+      addSwatch(LAYER_COLORS[ci][0], LAYER_COLORS[ci][1], LAYER_COLORS[ci][2]);
+    }
+    menu.appendChild(sw);
+    document.body.appendChild(menu);
+    var mr = menu.getBoundingClientRect();
+    var left = Math.max(6, Math.min(x, window.innerWidth - mr.width - 6));
+    var top = Math.max(6, Math.min(y, window.innerHeight - mr.height - 6));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    layerCtxEl = menu;
+  }
+
+  /* ---------- 组内图片右键菜单 ---------- */
+  function openSlotCtxMenu(x, y, slot) {
+    closeLayerCtxMenu();
+    var menu = h('div', 'ctx-menu');
+    menu.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    menu.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); });
+    function addItem(label, fn, opt) {
+      var it = h('button', 'ctx-item' + (opt && opt.danger ? ' danger' : '') + (opt && opt.disabled ? ' disabled' : ''), label);
+      it.type = 'button';
+      if (opt && opt.disabled) it.disabled = true;
+      it.addEventListener('click', function (e) {
+        e.stopPropagation();
+        closeLayerCtxMenu();
+        fn();
+      });
+      menu.appendChild(it);
+    }
+    var doc = M.doc();
+    addItem('重命名图片…', function () {
+      var raw = window.prompt('重命名图片（同时修改导出文件名）', slot.label || '');
+      if (raw === null) return;
+      var nm = String(raw).trim();
+      if (!nm) return;
+      M.beginEdit('重命名图片');
+      slot.label = nm;
+      if (slotNameSync) {
+        var nf = nm.replace(/\.png$/i, '').replace(/[\\/:*?"<>|]/g, '_');
+        if (nf) slot.file = nf;
+      }
+      M.endEdit();
+      refreshAll();
+      autosave();
+    });
+    addItem('复制为新图片', function () { duplicateSlot(slot.id); });
+    menu.appendChild(h('div', 'ctx-sep'));
+    addItem('同步当前这张到组内其他图片', function () { syncGroup(); }, { disabled: doc.slots.length < 2 });
+    addItem('清空本图图层', function () { clearSlot(); }, { disabled: !(slot.layers && slot.layers.length) });
+    menu.appendChild(h('div', 'ctx-sep'));
+    addItem('删除这张图', function () { removeSlot(slot.id); }, { danger: true, disabled: doc.slots.length <= 1 });
+    document.body.appendChild(menu);
+    var mr = menu.getBoundingClientRect();
+    var left = Math.max(6, Math.min(x, window.innerWidth - mr.width - 6));
+    var top = Math.max(6, Math.min(y, window.innerHeight - mr.height - 6));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    layerCtxEl = menu;
   }
 
   function clearDropMarks() {
@@ -868,6 +1048,44 @@
     refreshAll();
     autosave();
     toast('已删除该图（可 Ctrl+Z 撤销）');
+  }
+
+  function duplicateSlot(id) {
+    var doc = M.doc();
+    var idx = -1;
+    for (var i = 0; i < doc.slots.length; i++) {
+      if (doc.slots[i].id === id) idx = i;
+    }
+    if (idx < 0) return;
+    var src = doc.slots[idx];
+    var usedLabels = {};
+    var usedFiles = {};
+    doc.slots.forEach(function (s) {
+      usedLabels[s.label] = 1;
+      usedFiles[s.file] = 1;
+    });
+    var baseLabel = String(src.label || '图片').replace(/\s*副本(?:\s*\d+)?$/, '') + ' 副本';
+    var label = baseLabel;
+    var ln = 2;
+    while (usedLabels[label]) { label = baseLabel + ' ' + ln; ln++; }
+    var baseFile = String(src.file || 'image').replace(/_copy\d*$/i, '') + '_copy';
+    var file = baseFile;
+    var fn = 2;
+    while (usedFiles[file]) { file = baseFile + fn; fn++; }
+    M.beginEdit('复制图片');
+    var copy = JSON.parse(JSON.stringify(src));
+    copy.id = M.uid('sl');
+    copy.key = 'extra_dup_' + Date.now();
+    copy.label = label;
+    copy.file = file;
+    copy.layers.forEach(function (l) { l.id = M.uid('ly'); });
+    doc.slots.splice(idx + 1, 0, copy);
+    M.endEdit();
+    M.state.activeSlotId = copy.id;
+    focusLayer(null);
+    refreshAll();
+    autosave();
+    toast('已复制为新图片「' + label + '」（可 Ctrl+Z 撤销）');
   }
 
   function batchRenameSlots() {
@@ -2316,7 +2534,6 @@
       autosave();
     });
     var box = h('div', 'inline');
-    if (tip) sel.style.maxWidth = '168px';
     box.appendChild(sel);
     if (tip) box.appendChild(tipDot(tip));
     row.appendChild(box);
@@ -3096,9 +3313,9 @@
 
     host.appendChild(b.root);
 
-    // 蒙版预设：用预设形状把图片擦成透明，露出底下的纯色或图片
+    // 形状蒙版（预设）：用预设形状把图片擦成透明，露出底下的纯色或图片
     var mk = M.ensureImageMask(L);
-    var bm = block('蒙版预设', (M.IMAGE_MASKS.length - 1) + ' 种');
+    var bm = block('形状蒙版', (M.IMAGE_MASKS.length - 1) + ' 种');
     var mgrid = h('div', 'bstyles');
     M.IMAGE_MASKS.forEach(function (st) {
       var mbtn = h('button', 'bstyle' + (mk.preset === st[0] ? ' on' : ''));
@@ -3228,6 +3445,61 @@
     bm.body.appendChild(hint('蒙版预设共 20 种擦除形状（笔刷、泼墨、浪花、剑影、烈焰、羽毛、花瓣、星芒、撕纸、云雾、网点等），可调方向 / 范围 / 位置 / 羽化 / 粗糙强度；擦除区域会透出下面的纯色或图片背景，可与上方「边缘淡出」同时使用。'));
     host.appendChild(bm.root);
 
+    // 图片蒙版：开启后本图片图层变成蒙版，用自身透明通道裁剪目标图片
+    var alphaOwn = !!L.asMask;
+    var bmask = block('图片蒙版', alphaOwn ? '已开启' : '开关');
+    bmask.body.appendChild(btnRow([
+      {
+        label: alphaOwn ? '作为图片蒙版 ✓' : '作为图片蒙版',
+        title: '开启后本图层不再直接显示，而是作为蒙版：不透明区域显示目标图片、透明区域隐藏目标图片',
+        on: alphaOwn,
+        run: function () {
+          if (!L.asMask) {
+            L.asMask = true;
+            if (typeof L.maskInvert !== 'boolean') L.maskInvert = false;
+            if (typeof L.maskTargetId !== 'string') L.maskTargetId = '';
+          } else {
+            L.asMask = false;
+          }
+          R.invalidate();
+        }
+      }
+    ]));
+    if (alphaOwn) {
+      var ownSlot = M.slot();
+      var ownTarget = M.maskTargetOf(ownSlot, L);
+      var targetOpts = [['', '自动：下方最近图片']];
+      ((ownSlot && ownSlot.layers) || []).forEach(function (tL) {
+        if (tL && tL.type === 'image' && !tL.asMask && tL !== L) {
+          targetOpts.push([tL.id, String(tL.name || '图片')]);
+        }
+      });
+      bmask.body.appendChild(selectRow('作用于', targetOpts, L.maskTargetId || '', function (v) {
+        L.maskTargetId = v || '';
+        R.invalidate();
+      }, '默认作用于图层列表里位于它下方最近的图片图层；也可以在这里指定同组的其他图片图层。'));
+      bmask.body.appendChild(btnRow([
+        {
+          label: L.maskInvert ? '反向：只在透明处显示 ✓' : '反向：只在透明处显示',
+          title: '开启后只在蒙版透明的地方显示目标图片，不透明处隐藏',
+          on: !!L.maskInvert,
+          run: function () {
+            L.maskInvert = !L.maskInvert;
+            R.invalidate();
+          }
+        }
+      ]));
+      bmask.body.appendChild(hint(ownTarget
+        ? ('当前作用于「' + (ownTarget.name || '图片') + '」：蒙版不透明处显示目标图片、透明处隐藏；像普通图片一样移动 / 缩放 / 旋转此蒙版图层可调整遮挡范围，隐藏此蒙版图层可临时关闭效果。')
+        : '下方还没有图片图层可作为作用目标：请把目标图片图层移到本图层下方，或在上方「作用于」中指定目标。'));
+    } else {
+      var coverMasks = M.maskLayersFor(M.slot(), L);
+      bmask.body.appendChild(hint(coverMasks.length
+        ? ('当前正被蒙版图层「' + coverMasks.map(function (mL) { return mL.name || '图片'; }).join('、') + '」遮挡。')
+        : '开启后本图片图层会变成蒙版：用它的透明通道裁剪目标图片，自己不再直接显示，可像普通图片一样移动 / 缩放 / 旋转来调整遮挡范围。'));
+    }
+    host.appendChild(bmask.root);
+
     var be = block('扩图', '铺满');
     var opRow = h('div', 'btn-row');
     var opBtn = h('button', 'mini', '扩图铺满');
@@ -3281,10 +3553,16 @@
       get: function () { return Math.round(L.vignette || 0); },
       onInput: function (v) { L.vignette = v; }
     }));
+    bf.body.appendChild(sliderRow({
+      label: '圆角', min: 0, max: 120, step: 1, value: Math.round(L.radius || 0),
+      format: function (v) { return Math.round(v) + 'px'; },
+      get: function () { return Math.round(L.radius || 0); },
+      onInput: function (v) { L.radius = v; }
+    }));
     bf.body.appendChild(btnRow([{
       label: '重置调整', run: function () {
         L.blur = 0; L.bright = 100; L.contrast = 100; L.saturate = 100;
-        L.hue = 0; L.grain = 0; L.vignette = 0;
+        L.hue = 0; L.grain = 0; L.vignette = 0; L.radius = 0;
       }
     }]));
     bf.body.appendChild(hint('原图 ' + rec.w + ' × ' + rec.h + ' 像素。'));
@@ -4575,26 +4853,51 @@
     }
   }
 
-  /* 吸附参考线集合：画布四边 / 中线 + 其他图片图层边缘（exclude 可为单个图层或图层数组） */
+  /* 可吸附的其他图层框（用于对齐与等距计算） */
+  function snapBoxes(exclude) {
+    var ex = Array.isArray(exclude) ? exclude : (exclude ? [exclude] : []);
+    var out = [];
+    var slot = M.slot();
+    if (!slot) return out;
+    for (var i = 0; i < slot.layers.length; i++) {
+      var o = slot.layers[i];
+      if (ex.indexOf(o) >= 0 || !o.visible || o.asMask) continue;
+      if (o.type !== 'image' && o.type !== 'border' && o.type !== 'backdrop' && o.type !== 'text') continue;
+      var b = R.layerBBox(o);
+      if (b) out.push({ x: b.x, y: b.y, w: b.w, h: b.h });
+    }
+    return out;
+  }
+
+  /* 吸附参考线集合：画布四边 / 中线 + 其他图层边缘 + 通知参考位（图标 / 文字框） */
   function snapTargets(doc, exclude) {
     var vT = [0, doc.w / 2, doc.w];
     var hT = [0, doc.h / 2, doc.h];
-    var ex = Array.isArray(exclude) ? exclude : (exclude ? [exclude] : []);
-    var slot = M.slot();
-    if (slot) {
-      for (var i = 0; i < slot.layers.length; i++) {
-        var o = slot.layers[i];
-        if (ex.indexOf(o) >= 0 || !o.visible || (o.type !== 'image' && o.type !== 'border' && o.type !== 'backdrop' && o.type !== 'text')) continue;
-        var b = R.layerBBox(o);
-        if (!b) continue;
-        vT.push(b.x, b.x + b.w / 2, b.x + b.w);
-        hT.push(b.y, b.y + b.h / 2, b.y + b.h);
+    var boxes = snapBoxes(exclude);
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      vT.push(b.x, b.x + b.w / 2, b.x + b.w);
+      hT.push(b.y, b.y + b.h / 2, b.y + b.h);
+    }
+    if (M.state.view.guides) {
+      var g = M.GUIDES && M.GUIDES[doc.tplId || M.state.templateId];
+      if (g) {
+        if (g.icon) {
+          var ic = g.icon;
+          vT.push(ic.x, ic.x + ic.w / 2, ic.x + ic.w);
+          hT.push(ic.y, ic.y + ic.h / 2, ic.y + ic.h);
+        }
+        for (var ri = 0; ri < (g.rows || []).length; ri++) {
+          var r = g.rows[ri];
+          vT.push(r.x, r.x + r.w / 2, r.x + r.w);
+          hT.push(r.y, r.y + r.h / 2, r.y + r.h);
+        }
       }
     }
-    return { v: vT, h: hT };
+    return { v: vT, h: hT, boxes: boxes };
   }
 
-  /* 贴边吸附：画布四边 / 画布中线 / 其他图片图层的边，阈值 7 屏幕像素 */
+  /* 贴边吸附：画布四边 / 画布中线 / 其他图层边 / 参考位，阈值 7 屏幕像素；两侧等距居中时也会吸附 */
   function applySnap(L, doc, axis) {
     var bb = R.layerBBox(L);
     if (!bb) {
@@ -4622,6 +4925,25 @@
           if (Math.abs(d) <= tol && (!vHit || Math.abs(d) < Math.abs(vHit.d))) vHit = { d: d, line: vT[j] };
         }
       }
+      // 两侧等距：与左右最近的两个图层保持相同间距（水平居中）
+      if (!vHit && tg.boxes.length >= 2) {
+        var xl = bb.x, xr = bb.x + bb.w;
+        var bestL = null, bestR = null;
+        for (var bi = 0; bi < tg.boxes.length; bi++) {
+          var bx = tg.boxes[bi];
+          if (bx.x + bx.w <= xl + 0.01) {
+            if (!bestL || bx.x + bx.w > bestL.x + bestL.w) bestL = bx;
+          } else if (bx.x >= xr - 0.01) {
+            if (!bestR || bx.x < bestR.x) bestR = bx;
+          }
+        }
+        if (bestL && bestR) {
+          // 左侧图层右边缘与右侧图层左边缘的中点 = 拖动图层中心时，两侧间距相等
+          var wantX = ((bestL.x + bestL.w) + bestR.x) / 2;
+          var egX = wantX - L.x;
+          if (Math.abs(egX) <= tol) vHit = { d: egX, lines: [bestL.x + bestL.w, bestR.x] };
+        }
+      }
       if (vHit) L.x += vHit.d;
     }
 
@@ -4633,11 +4955,33 @@
           if (Math.abs(d) <= tol && (!hHit || Math.abs(d) < Math.abs(hHit.d))) hHit = { d: d, line: hT[j] };
         }
       }
+      // 两侧等距：与上下最近的两个图层保持相同间距（垂直居中）
+      if (!hHit && tg.boxes.length >= 2) {
+        var yt = bb.y, yb = bb.y + bb.h;
+        var bestT = null, bestB = null;
+        for (var bj = 0; bj < tg.boxes.length; bj++) {
+          var by = tg.boxes[bj];
+          if (by.y + by.h <= yt + 0.01) {
+            if (!bestT || by.y + by.h > bestT.y + bestT.h) bestT = by;
+          } else if (by.y >= yb - 0.01) {
+            if (!bestB || by.y < bestB.y) bestB = by;
+          }
+        }
+        if (bestT && bestB) {
+          // 上方图层下边缘与下方图层上边缘的中点 = 拖动图层中心时，上下间距相等
+          var wantY = ((bestT.y + bestT.h) + bestB.y) / 2;
+          var egY = wantY - L.y;
+          if (Math.abs(egY) <= tol) hHit = { d: egY, lines: [bestT.y + bestT.h, bestB.y] };
+        }
+      }
       if (hHit) L.y += hHit.d;
     }
 
     M.state.snap = vHit || hHit
-      ? { v: vHit ? [vHit.line] : [], h: hHit ? [hHit.line] : [] }
+      ? {
+        v: vHit ? (vHit.lines || [vHit.line]) : [],
+        h: hHit ? (hHit.lines || [hHit.line]) : []
+      }
       : null;
   }
 
@@ -4970,7 +5314,8 @@
       }
       L.x = drag.x0 + dx;
       L.y = drag.y0 + dy;
-      applySnap(L, M.activeCanvas(), lockY ? 'x' : lockX ? 'y' : 'both');
+      if (e.altKey) M.state.snap = null;
+      else applySnap(L, M.activeCanvas(), lockY ? 'x' : lockX ? 'y' : 'both');
     } else if (drag.kind === 'scale') {
       var cos = Math.cos(drag.rot);
       var sin = Math.sin(drag.rot);
@@ -5003,9 +5348,9 @@
       L.x = drag.anchor.x + ox * cos - oy * sin;
       L.y = drag.anchor.y + ox * sin + oy * cos;
 
-      // 缩放时的贴边吸附：让正在拖动的那条边对齐参考线（仅未旋转图层）
+      // 缩放时的贴边吸附：让正在拖动的那条边对齐参考线（仅未旋转图层；按住 Alt 临时关闭）
       M.state.snap = null;
-      if (!drag.rot) {
+      if (!drag.rot && !e.altKey) {
         var docS = M.activeCanvas();
         var tgS = snapTargets(docS, L);
         var tolS = 7 / (M.state.view.scale || 1);
@@ -5049,13 +5394,15 @@
       }
     } else if (drag.kind === 'lineResize') {
       var pxL = p.x;
-      var tgL = snapTargets(M.activeCanvas(), L);
       var tolL = 7 / (M.state.view.scale || 1);
       var bestL = null;
-      for (var sl = 0; sl < tgL.v.length; sl++) {
-        var dlL = tgL.v[sl] - pxL;
-        if (Math.abs(dlL) <= tolL && (!bestL || Math.abs(dlL) < Math.abs(bestL.d))) {
-          bestL = { line: tgL.v[sl], d: dlL };
+      if (!e.altKey) {
+        var tgL = snapTargets(M.activeCanvas(), L);
+        for (var sl = 0; sl < tgL.v.length; sl++) {
+          var dlL = tgL.v[sl] - pxL;
+          if (Math.abs(dlL) <= tolL && (!bestL || Math.abs(dlL) < Math.abs(bestL.d))) {
+            bestL = { line: tgL.v[sl], d: dlL };
+          }
         }
       }
       if (bestL) {
@@ -5086,7 +5433,8 @@
           axisM = 'y';
         }
       }
-      var snapM = snapGroupMove(drag, dxM, dyM, axisM);
+      var snapM = e.altKey ? { dx: dxM, dy: dyM } : snapGroupMove(drag, dxM, dyM, axisM);
+      if (e.altKey) M.state.snap = null;
       dxM = snapM.dx;
       dyM = snapM.dy;
       for (var mmi = 0; mmi < drag.items.length; mmi++) {
@@ -5118,7 +5466,8 @@
           mNewW = mb0.w * (mNewH / mb0.h);
         }
       }
-      var snapMS = snapGroupScale(drag, mNewW, mNewH, proportionalM, md);
+      var snapMS = e.altKey ? { w: mNewW, h: mNewH } : snapGroupScale(drag, mNewW, mNewH, proportionalM, md);
+      if (e.altKey) M.state.snap = null;
       mNewW = snapMS.w;
       mNewH = snapMS.h;
       var kxM = mNewW / mb0.w;
@@ -5221,11 +5570,15 @@
     var chain = Promise.resolve();
     var lastLayer = null;
     var lastSlotId = null;
+    var bigImported = '';
 
     list.forEach(function (file, idx) {
       chain = chain.then(function () {
         return M.addImageFromFile(file);
       }).then(function (rec) {
+        if ((rec.w || 0) * (rec.h || 0) > 24000000) {
+          bigImported = '「' + (rec.name || '图片') + '」（' + rec.w + ' × ' + rec.h + '）';
+        }
         var target = distribute ? slots[idx] : M.slot();
         var layer = M.makeImageLayer(rec, M.canvasDoc(target, doc));
         target.layers.push(layer);
@@ -5239,14 +5592,18 @@
       R.invalidate();
       if (lastSlotId) M.state.activeSlotId = lastSlotId;
       focusLayer(lastLayer);
-      toast(distribute
+      var head = distribute
         ? '已按组导入 ' + list.length + ' 张图片（每张图一张背景）'
-        : '已导入 ' + list.length + ' 张图片');
+        : '已导入 ' + list.length + ' 张图片';
+      if (bigImported) {
+        head += '；' + bigImported + ' 尺寸较大，编辑可能变慢，建议先压缩到 4000 像素以内再导入';
+      }
+      toast(head);
       refreshAll();
       autosave();
     }).catch(function (err) {
       M.cancelEdit();
-      toast(err && err.message ? err.message : '导入失败', 'err');
+      toast(err && err.message ? err.message : '导入失败：无法读取所选图片', 'err');
     });
   }
 
@@ -5530,19 +5887,36 @@
       };
       rq.onsuccess = function () { resolve(rq.result); };
       rq.onerror = function () { reject(rq.error || new Error('IndexedDB 打开失败')); };
+      rq.onblocked = function () { reject(new Error('IndexedDB 被其他标签页占用')); };
     });
   }
 
   function idbAutosavePut(json) {
-    openAutosaveDb().then(function (db) {
+    return openAutosaveDb().then(function (db) {
       return new Promise(function (resolve) {
-        var tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(json, IDB_KEY);
-        tx.oncomplete = function () { db.close(); resolve(true); };
-        tx.onerror = function () { db.close(); resolve(false); };
-        tx.onabort = function () { db.close(); resolve(false); };
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(json, IDB_KEY);
+          tx.oncomplete = function () { db.close(); resolve(true); };
+          tx.onerror = function () { db.close(); resolve(false); };
+          tx.onabort = function () { db.close(); resolve(false); };
+        } catch (e) {
+          try { db.close(); } catch (e2) {}
+          resolve(false);
+        }
       });
-    }).catch(function () { /* 忽略 IndexedDB 异常 */ });
+    }).catch(function () { return false; });
+  }
+
+  function warnThrottled(key, msg, type) {
+    var now = Date.now();
+    if (perfWarnAt[key] && now - perfWarnAt[key] < 60000) return;
+    perfWarnAt[key] = now;
+    toast(msg, type || 'err');
+  }
+
+  function reportAutosaveFailure(reason) {
+    warnThrottled('autosave', '自动暂存失败（' + reason + '）：当前修改可能丢失，请点「保存工程」导出备份到本地文件');
   }
 
   function idbAutosaveGet() {
@@ -5567,14 +5941,38 @@
 
   function saveAutosaveNow() {
     var data;
-    try { data = collectProject(); } catch (e) { return; }
+    try { data = collectProject(); } catch (e) { reportAutosaveFailure('工程数据整理失败'); return; }
     data.savedAt = Date.now();
     var json;
-    try { json = JSON.stringify(data); } catch (e) { return; }
+    try { json = JSON.stringify(data); } catch (e) { reportAutosaveFailure('工程数据无法序列化'); return; }
+    var lsOk = false;
     if (json.length <= LS_MAX_CHARS) {
-      try { localStorage.setItem(LS_KEY, json); } catch (e) { /* 配额不足时依赖 IndexedDB */ }
+      try { localStorage.setItem(LS_KEY, json); lsOk = true; } catch (e) { lsOk = false; }
     }
-    idbAutosavePut(json);
+    // 性能预警：工程体积 / 图层数量 / 图片总像素过大时提醒，避免浏览器卡顿或暂存失败
+    if (json.length > 100 * 1024 * 1024) {
+      warnThrottled('bigproj', '工程体积过大（约 ' + round(json.length / 1048576, 1) + ' MB），自动暂存与导出可能很慢或失败，建议先「保存工程」备份并及时精简图片 / 图层');
+    }
+    var layerTotal = 0;
+    Object.keys(M.state.docs || {}).forEach(function (tid) {
+      var d = M.state.docs[tid];
+      if (!d || !d.slots) return;
+      d.slots.forEach(function (sl) { layerTotal += (sl.layers || []).length; });
+    });
+    if (layerTotal > 120) {
+      warnThrottled('layers', '当前工程图层较多（共 ' + layerTotal + ' 个），编辑可能变卡，建议减少重复图层或合并内容');
+    }
+    var pixelTotal = 0;
+    Object.keys(M.state.images || {}).forEach(function (id) {
+      var rec = M.state.images[id];
+      if (rec) pixelTotal += (Number(rec.w) || 0) * (Number(rec.h) || 0);
+    });
+    if (pixelTotal > 80000000) {
+      warnThrottled('pixels', '工程内图片总像素很大（约 ' + Math.round(pixelTotal / 1000000) + ' MP），缩放与合成可能变慢，建议压缩大图后再导入');
+    }
+    idbAutosavePut(json).then(function (idbOk) {
+      if (!idbOk && !lsOk) reportAutosaveFailure('浏览器存储空间不足或处于隐私模式');
+    });
   }
 
   function autosave() {
@@ -5987,6 +6385,7 @@
         toast('这张图片的数据已丢失，请重新导入', 'err');
         return;
       }
+      // 粘贴到其他图片 / 组时，蒙版目标若不在当前槽位则由「自动：下方最近图片图层」重新解析
     }
 
     // Ctrl+Shift+V：把复制的数据依次覆盖到选中的同类图层（支持多选，不新增图层）
@@ -7249,6 +7648,17 @@
     addAboutLink('B 站 · SNH 使用教程', M.BILIBILI);
     addAboutLink('下载 · SNH 主程序', 'https://shimu.lanzoum.com/b03riloti');
     addAboutLink('下载 · SNH 成就主题', 'https://shimu.lanzoum.com/b03rilova');
+    var linksSep = el('span', 'about-sep', '|');
+    linksSep.setAttribute('aria-hidden', 'true');
+    links.appendChild(linksSep);
+    var tourBtn = el('button', 'about-tour-btn', '首次使用引导');
+    tourBtn.type = 'button';
+    tourBtn.title = '重新观看首次使用引导（仅打开引导，不会跳转网页）';
+    tourBtn.addEventListener('click', function () {
+      closeAbout();
+      showTour();
+    });
+    links.appendChild(tourBtn);
     host.appendChild(links);
 
     host.appendChild(el('h4', null, '常用快捷键'));
@@ -8095,6 +8505,18 @@
       if (e.target === this) closeAbout();
     });
 
+    // 图层右键菜单：点击其他地方 / Esc / 滚动列表时关闭
+    window.addEventListener('pointerdown', function (e) {
+      if (layerCtxEl && !layerCtxEl.contains(e.target)) closeLayerCtxMenu();
+    }, true);
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeLayerCtxMenu();
+    });
+    window.addEventListener('blur', closeLayerCtxMenu);
+    window.addEventListener('resize', closeLayerCtxMenu);
+    if (els.layerList) els.layerList.addEventListener('scroll', closeLayerCtxMenu);
+    if (els.slotList) els.slotList.addEventListener('scroll', closeLayerCtxMenu);
+
     var cfCloseBtn = document.getElementById('cfClose');
     if (cfCloseBtn) cfCloseBtn.addEventListener('click', closeCustomFrameModal);
     var cfDoneBtn = document.getElementById('cfDone');
@@ -8554,6 +8976,129 @@
     });
   }
 
+  /* ---------- 首次使用引导（仅首次显示，不重复提醒；关于页可重新观看） ---------- */
+  var TOUR_KEY = 'snh_tour_done_v1';
+  var tourEls = null;
+
+  function tourSeen() {
+    try { return localStorage.getItem(TOUR_KEY) === '1'; } catch (e) { return true; }
+  }
+
+  function markTourSeen() {
+    try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* 忽略隐私模式等存储异常 */ }
+  }
+
+  function closeTour() {
+    if (!tourEls) return;
+    if (tourEls.root && tourEls.root.parentNode) tourEls.root.parentNode.removeChild(tourEls.root);
+    if (tourEls.onKey) window.removeEventListener('keydown', tourEls.onKey, true);
+    if (tourEls.onResize) window.removeEventListener('resize', tourEls.onResize);
+    tourEls = null;
+    markTourSeen();
+  }
+
+  function showTour() {
+    var steps = [
+      { sel: '.tabs', title: '① 选择模板', text: '顶部可切换成就通知 / 好友通知 / 启动通知 / 主题海报，不同模板提供不同的图层类型与导出方式。' },
+      { sel: '.panel-left', title: '② 导入图片与添加图层', text: '左侧「组内图片」管理每张背景图；用「导入图片」(Ctrl+I) 或直接拖入画布添加图片，再用「图层」区的按钮添加渐变、边框、文字、装饰等图层。右键图层或组内图片还有更多快捷操作。' },
+      { sel: '.stage', title: '③ 画布与参考位', text: '拖动排版时会自动吸附其他图层、参考位并显示对齐线，按住 Alt 可临时关闭吸附；滚轮缩放，空格 + 拖动平移；黄色虚线是通知图标与文字参考位。' },
+      { sel: '.stage-bar', title: '④ 画布下方工具栏', text: '「历史」保存历史版本快照，可随时回退到之前任意几步；「适应」让画布适应窗口大小；「参考线」显示通知图标与文字参考位；「预览通知」在画布上叠加通知文字与图标预览，方便对位。' },
+      { sel: '.panel-right', title: '⑤ 右侧属性面板', text: '选中图层后在右侧调整名称、位置、蒙版、图片调整、边框 / 装饰等参数；修改会自动暂存，也可用顶部「历史」回退。' },
+      { sel: '.top-actions', title: '⑥ 保存与导出', text: '在这里导出当前图片、本组图片或主题包；建议先「保存工程」备份。可在「关于」里随时重新观看本引导。' }
+    ];
+    var idx = 0;
+    var root = h('div', 'tour-layer');
+    root.id = 'tourLayer';
+    var spot = h('div', 'tour-spot');
+    var card = h('div', 'tour-card');
+    card.style.width = '340px';
+    root.appendChild(spot);
+    root.appendChild(card);
+    document.body.appendChild(root);
+    var onKey = function (e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTour();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    var onResize = function () { renderStep(); };
+    window.addEventListener('resize', onResize);
+    tourEls = { root: root, onKey: onKey, onResize: onResize };
+
+    function placeCard(targetRect) {
+      var cw = 340;
+      var cr = card.getBoundingClientRect();
+      var ch = cr.height || 170;
+      var left;
+      var top;
+      if (targetRect && targetRect.width) {
+        left = targetRect.right + 14;
+        if (left + cw > window.innerWidth - 12) left = targetRect.left - cw - 14;
+        if (left < 12) left = Math.max(12, Math.min(window.innerWidth - cw - 12, targetRect.left + targetRect.width / 2 - cw / 2));
+        top = Math.max(12, Math.min(window.innerHeight - ch - 12, targetRect.top + Math.min(targetRect.height / 2, 120) - ch / 2));
+      } else {
+        left = Math.max(12, (window.innerWidth - cw) / 2);
+        top = Math.max(12, (window.innerHeight - ch) / 2);
+      }
+      card.style.left = left + 'px';
+      card.style.top = top + 'px';
+    }
+
+    function renderStep() {
+      var st = steps[idx];
+      var target = document.querySelector(st.sel);
+      var rect = target ? target.getBoundingClientRect() : null;
+      if (rect && rect.width && rect.height) {
+        spot.style.display = 'block';
+        spot.style.left = Math.max(0, rect.left - 6) + 'px';
+        spot.style.top = Math.max(0, rect.top - 6) + 'px';
+        spot.style.width = Math.min(window.innerWidth, rect.width + 12) + 'px';
+        spot.style.height = Math.min(window.innerHeight, rect.height + 12) + 'px';
+      } else {
+        spot.style.display = 'none';
+      }
+      card.innerHTML = '';
+      card.appendChild(h('div', 'tour-step', (idx + 1) + ' / ' + steps.length));
+      card.appendChild(h('div', 'tour-title', st.title));
+      card.appendChild(h('p', 'tour-text', st.text));
+      var actions = h('div', 'tour-actions');
+      var skip = h('button', 'mini', '跳过');
+      skip.type = 'button';
+      skip.addEventListener('click', closeTour);
+      actions.appendChild(skip);
+      if (idx > 0) {
+        var prev = h('button', 'mini', '上一步');
+        prev.type = 'button';
+        prev.addEventListener('click', function () { idx--; renderStep(); });
+        actions.appendChild(prev);
+      }
+      var next = h('button', 'mini primary', idx === steps.length - 1 ? '开始使用' : '下一步');
+      next.type = 'button';
+      next.addEventListener('click', function () {
+        if (idx >= steps.length - 1) closeTour();
+        else { idx++; renderStep(); }
+      });
+      actions.appendChild(next);
+      card.appendChild(actions);
+      placeCard(rect);
+    }
+    renderStep();
+    setTimeout(function () {
+      if (tourEls && tourEls.root === root) renderStep();
+    }, 160);
+  }
+
+  function maybeStartTour(isFresh) {
+    // 嵌入 iframe（如自检页面）时不自动弹出引导，避免遮挡测试操作
+    if (window.top !== window.self) return;
+    if (!isFresh || tourSeen()) return;
+    setTimeout(function () {
+      if (!tourEls && !tourSeen()) showTour();
+    }, 450);
+  }
+
   /* ---------- 启动 ---------- */
   function startFresh() {
     projectName = DEFAULT_PROJECT_NAME;
@@ -8590,12 +9135,16 @@
     loadAutosaveData().then(function (data) {
       if (!data) {
         startFresh();
+        maybeStartTour(true);
         return;
       }
       return applyProject(data, true).then(function () {
         toast('已恢复上次编辑的内容');
       });
-    }).catch(startFresh);
+    }).catch(function () {
+      startFresh();
+      maybeStartTour(true);
+    });
 
     window.addEventListener('resize', function () {
       if (M.state.view.fit) fitView();
@@ -8614,6 +9163,9 @@
   }
 
   SNH.ui = {
+    startTour: showTour,
+    tourSeen: tourSeen,
+    __test: { snapTargets: snapTargets, applySnap: applySnap },
     beginSlotFileEdit: function () {
       M.beginEdit();
     },
